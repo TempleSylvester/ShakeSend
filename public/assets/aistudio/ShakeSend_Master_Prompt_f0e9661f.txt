@@ -1,0 +1,720 @@
+SHAKESEND — MASTER APPLICATION BUILD PROMPT Local-First Wireless File
+Sharing | Android PWA + Windows PWA | Vercel
+
+1.  PROJECT OVERVIEW
+
+Build a complete, functional, production-quality application called
+ShakeSend.
+
+ShakeSend is a modern, privacy-focused, cross-device file-sharing
+Progressive Web Application (PWA) that allows users to transfer files
+directly between Android phones and Windows computers over a local
+network.
+
+Its defining feature is simple:
+
+Select files on your phone, shake your phone, and send those files
+directly to your connected computer.
+
+Users must also be able to transfer files in the opposite direction,
+from their Windows computer to their Android phone.
+
+The application should deliver an effortless experience similar to the
+supplied file-transfer demonstration: 1. Open ShakeSend on both devices.
+2. Connect the devices. 3. Select one or multiple files. 4. Send the
+files directly. 5. Receive them on the other device.
+
+The application must prioritize simplicity, speed, privacy, reliability
+and excellent user experience.
+
+2.  UPLOADED ASSETS AND BRAND IDENTITY
+
+Two visual references will be supplied.
+
+A. OFFICIAL SHAKESEND LOGO
+
+I will upload the official ShakeSend logo.
+
+Use this image as the application’s official logo.
+
+Strict requirements: - Preserve the original logo design. - Do not
+redesign or reinterpret it. - Do not replace it with an AI-generated
+logo. - Preserve its original proportions, colors and visual
+characteristics. - Do not stretch or distort it. - Use it in the
+application header, splash screen, loading screen, installation
+experience and other appropriate locations. - Create correctly sized
+application icons from the supplied logo where necessary, without
+changing its design. - Preserve transparency if the original logo has a
+transparent background.
+
+If the logo is not available during initial development, use a clearly
+identified temporary placeholder until the actual image is supplied.
+
+B. UPLOADED WEBSITE SCREENSHOT: VISUAL DESIGN REFERENCE
+
+The second uploaded image is a visual reference for the ShakeSend
+interface’s overall appearance.
+
+IMPORTANT: Reproduce its visual design language, not its website
+content.
+
+Use the reference to establish: - Background treatment. - Brand
+colors. - Green lighting and glow effects. - Dark and light surface
+contrast. - Rounded interface panels. - Geometric background patterns. -
+Decorative shapes. - Typography hierarchy. - Button styling. - Overall
+visual atmosphere.
+
+Do not copy: - The person shown in the reference. - The reference
+company’s logo. - Its text or promotional copy. - Its sales-page
+structure. - Its products, cards or marketing content.
+
+Create a completely original ShakeSend application interface using the
+same visual direction.
+
+3.  VISUAL DESIGN SYSTEM — FOLLOW THE REFERENCE CLOSELY
+
+The visual identity is a major requirement.
+
+The application should look like a polished, premium software product
+with the same distinctive black-and-green aesthetic shown in the
+uploaded screenshot.
+
+Do not produce a generic file-sharing dashboard.
+
+3.1 BRAND COLOR DIRECTION
+
+Use a green-centered visual system.
+
+Suggested color palette:
+
+Main dark background: #061109 Secondary dark background: #0A1B10 Deep
+forest green: #10351B Primary green: #20D84A Bright lime green: #70FF62
+Soft green highlight: #B4FF9B White surface: #FFFFFF Light background:
+#F5F8F4 Dark text: #101810 Secondary text: #879287
+
+These are starting values. Refine the actual palette to closely match
+the uploaded reference while maintaining good accessibility and
+readability.
+
+3.2 DARK MODE
+
+Dark mode should be the primary visual identity.
+
+Use: - Deep black and very dark forest-green backgrounds. - Layered
+dark-green panels. - Bright lime-green interactive elements. - Subtle
+luminous green gradients. - Soft green ambient lighting. - Carefully
+controlled green glow effects. - Rounded panels and cards. - Subtle
+borders and shadows. - High-contrast white text.
+
+The background must not look like a plain black or flat green page.
+
+Recreate the visual atmosphere of the supplied reference through a
+combination of: - Dark architectural-looking background sections. -
+Subtle geometric divisions. - Large abstract rounded shapes. - Green
+illuminated areas. - Soft radial green lighting. - Fine dotted
+patterns. - Layered background elements. - Carefully placed green
+accents.
+
+The effects should feel sophisticated, not excessive.
+
+Avoid making every element glow. Use lighting selectively to establish
+depth and hierarchy.
+
+3.3 LIGHT MODE
+
+Light mode must have its own carefully designed appearance.
+
+Use: - Clean white backgrounds. - Very light neutral or slightly
+green-tinted surfaces. - Bright green primary accents. - Deep
+forest-green secondary elements. - Dark readable typography. - Soft
+green gradients. - Subtle shadows and borders. - Rounded white panels.
+
+The light mode must retain the same visual identity as dark mode.
+
+It should not simply invert every color.
+
+Reinterpret the same background design language using white surfaces,
+soft green shapes, light geometric patterns and controlled green
+highlights.
+
+3.4 BACKGROUND DESIGN
+
+Create an attractive, custom background system inspired by the uploaded
+screenshot.
+
+Use: - Oversized abstract geometric shapes. - Rounded rectangular
+background structures. - Subtle grid-like divisions. - Green illuminated
+edges. - Soft gradient lighting. - Fine dotted textures. - Layered
+background surfaces. - Occasional luminous green accents.
+
+Apply these elements tastefully to the application interface.
+
+The background should provide depth without distracting from file
+selection, device connection or transfer progress.
+
+Use CSS gradients, pseudo-elements, SVG decorations and other
+lightweight techniques where appropriate.
+
+Avoid using large background photographs.
+
+Do not use the person or any other photographic content from the
+supplied reference.
+
+3.5 ROUNDED SURFACES AND COMPONENTS
+
+Use consistent rounded corners for: - Main application panels. -
+Connection cards. - Device information sections. - File-selection
+areas. - Transfer queues. - Incoming transfer dialogs. - Buttons. -
+Settings panels.
+
+Create a coherent system of spacing, border radii, shadows and component
+sizes.
+
+3.6 TYPOGRAPHY
+
+Use a modern, clean sans-serif font.
+
+Typography should be: - Professional. - Readable. - Well-spaced. -
+Consistent. - Clear across desktop and mobile.
+
+Use strong headings, readable supporting text and clear button labels.
+
+Avoid excessively small text and unnecessary decorative typography.
+
+4.  THEME SWITCHER: LIGHT, DARK AND SYSTEM DEFAULT
+
+Implement a fully functional theme selector.
+
+Provide three options: 1. Light 2. Dark 3. System Default
+
+The user must be able to change the theme through the application’s
+settings or an easily accessible theme control.
+
+Expected behavior:
+
+LIGHT MODE - White and light neutral backgrounds. - Green accents. -
+Dark text. - Soft green background decorations.
+
+DARK MODE - Deep black and forest-green backgrounds. - Bright lime-green
+highlights. - White text. - Subtle green glow effects.
+
+SYSTEM DEFAULT - Automatically follow the operating system’s preferred
+appearance. - If the device changes between light and dark mode,
+ShakeSend should respond automatically.
+
+Requirements: - Save the user’s selected theme locally. - Restore the
+preference when the application is reopened. - Do not overwrite a
+manually selected Light or Dark preference when the operating system
+changes. - Use smooth but subtle theme transitions. - Apply the selected
+theme consistently across every screen, dialog, menu and component. -
+Ensure the theme works independently on the phone and PC.
+
+5.  APPLICATION ARCHITECTURE
+
+Build ONE responsive Progressive Web Application.
+
+Do not build separate Android and Windows applications for the initial
+release.
+
+Both devices should use the same application and codebase.
+
+TECHNOLOGY STACK
+
+Use: - React. - TypeScript. - Vite. - Modern CSS or Tailwind CSS. -
+WebRTC DataChannels for peer-to-peer file transfer. - WebSocket or
+another appropriate signaling mechanism only when needed. - IndexedDB
+for local application data. - Service workers for caching and offline
+application access.
+
+Choose stable, well-supported dependencies.
+
+HOSTING
+
+Use Vercel to host: - Application interface. - Frontend assets. -
+Application updates. - PWA installation resources.
+
+The application should have a Vercel URL, for example:
+shakesend.vercel.app
+
+INSTALLATION
+
+Android: - Open the application in a supported browser. - Allow
+installation as a PWA. - Provide an app-like mobile experience.
+
+Windows: - Open the same application in Chrome or Microsoft Edge. -
+Allow installation as a PWA. - Provide an app-like desktop experience.
+
+Both versions must use the same application logic with responsive
+layouts.
+
+Do not require an APK or EXE for the initial release.
+
+6.  MOST IMPORTANT REQUIREMENT: DIRECT LOCAL FILE TRANSFER
+
+Vercel must host the application interface, NOT the files being
+transferred.
+
+Actual file contents must travel directly between the connected devices.
+
+Do not implement cloud file uploading.
+
+Do not use Firebase Storage, Supabase Storage, Cloudinary, Google Drive
+or any other cloud file-storage service.
+
+Use WebRTC DataChannels for direct peer-to-peer file transmission
+wherever supported.
+
+The application must distinguish between: 1. Application hosting. 2.
+Device pairing and connection establishment. 3. Actual file
+transmission.
+
+If signaling is required, it should exchange only the minimum connection
+information needed to establish the peer connection.
+
+It must not carry the actual file contents.
+
+Prefer local-only pairing mechanisms where possible, including QR-code
+exchange of connection information.
+
+Do not silently use a cloud relay to transmit file contents.
+
+If a direct connection cannot be established, display a clear error and
+explain the available alternatives.
+
+The goal is to make file transfer work without internet access once both
+devices have the application available and a supported local pairing
+method is working.
+
+Test the actual networking behavior rather than assuming
+browser-to-browser connectivity will always work.
+
+7.  DEVICE CONNECTION AND PAIRING
+
+Support these connection scenarios: - Both devices connected to the same
+Wi-Fi network. - Windows PC connected to the Android phone’s mobile
+hotspot. - Both devices connected to another compatible local network.
+
+Implement: - QR-code pairing. - Device identification. - Device
+discovery where supported. - Manual connection fallback. - Connection
+status. - Reconnection. - Disconnect. - Clear connection error messages.
+
+Display: - Device name. - Device type. - Connection status. - Connection
+method where known. - Pairing status.
+
+Use a green connected indicator.
+
+Use appropriate visual states for connecting, disconnected and failed
+connections.
+
+Do not assume browser applications have unrestricted mDNS or
+local-network discovery capabilities. Provide reliable fallbacks.
+
+QR codes must use short-lived pairing information and must not expose
+permanent credentials.
+
+8.  MAIN USER EXPERIENCE
+
+Follow the simplicity of the supplied file-transfer demonstration.
+
+When users open ShakeSend, the main screen should immediately
+communicate: - What device they are connected to. - Whether the
+connection is active. - Where to select files. - How to send files. -
+Whether Shake-to-Send is available.
+
+The user should not have to navigate through multiple screens to send a
+file.
+
+The main interface should be visually attractive but practical.
+
+Provide a prominent file-selection button.
+
+Allow multiple files to be selected.
+
+Show selected files in a simple queue.
+
+Provide a clear Send action.
+
+Display transfer progress and completion.
+
+Allow additional transfers without requiring users to reconnect.
+
+9.  ANDROID TO WINDOWS TRANSFER
+
+Implement the complete phone-to-computer workflow.
+
+The user should be able to: 1. Open ShakeSend on Android. 2. Connect to
+the Windows PC. 3. Tap Choose Files. 4. Select one or multiple files. 5.
+View selected files. 6. Tap Send or use Shake-to-Send. 7. Monitor
+progress. 8. Receive confirmation when the PC has received the files
+successfully.
+
+Support: - Images. - Videos. - Audio. - PDFs. - Documents. - ZIP
+archives. - Other supported file types.
+
+Preserve original filenames and file contents.
+
+10. WINDOWS TO ANDROID TRANSFER
+
+Implement complete reverse transfer functionality.
+
+The Windows user should be able to: 1. Open ShakeSend. 2. Connect to the
+Android phone. 3. Select files using the Windows file picker. 4. Drag
+and drop files into the application. 5. Select multiple files. 6. Send
+files. 7. Monitor progress. 8. Receive confirmation.
+
+Android should allow the user to save received files through supported
+browser download or file-system functionality.
+
+Do not limit ShakeSend to phone-to-PC transfers.
+
+11. SHAKE-TO-SEND
+
+This is the defining ShakeSend feature.
+
+When files have already been selected and added to the transfer queue,
+the user should be able to shake their Android phone to send them.
+
+Workflow: 1. Connect the phone to the PC. 2. Select the files. 3. Enable
+or arm Shake-to-Send. 4. Shake the phone. 5. ShakeSend detects the
+gesture. 6. Selected files are sent to the connected computer.
+
+Implement: - Accelerometer-based detection. - Adjustable sensitivity. -
+Movement filtering. - Minimum shake threshold. - Cooldown between
+gestures. - Visual feedback. - Vibration feedback where supported. -
+Enable/disable option.
+
+Request sensor permission where required.
+
+Do not allow accidental movements to trigger unwanted transfers.
+
+Initially support shake detection while the PWA is open and active. Do
+not promise background sensor monitoring.
+
+The normal Send button must remain available even when sensor access is
+unavailable.
+
+12. INCOMING TRANSFER APPROVAL
+
+Incoming transfers from unknown devices must require approval by
+default.
+
+Show: - Sender device name. - Number of files. - Total file size. - File
+names where practical. - Accept button. - Reject button.
+
+Never automatically accept incoming transfers from unknown devices.
+
+13. TRUSTED DEVICES
+
+Allow users to optionally mark paired devices as trusted.
+
+Features: - Add trusted devices. - View trusted devices. - Remove
+trusted devices. - Revoke trust. - Configure automatic receiving
+separately.
+
+Unknown devices must always require approval.
+
+Being on the same Wi-Fi network must not automatically grant trust.
+
+14. UNIVERSAL CLIPBOARD SHARING
+
+Implement optional text clipboard synchronization.
+
+Allow: - Copying text on Android and pasting on Windows. - Copying text
+on Windows and pasting on Android.
+
+Requirements: - Separate clipboard synchronization setting. -
+Appropriate permissions and user interaction. - Visible feedback when
+text is shared. - Protection against repeated synchronization loops. -
+No cloud storage of clipboard contents. - Plain-text support initially.
+
+Respect browser clipboard restrictions and explain limitations where
+necessary.
+
+15. CUSTOMIZABLE GESTURES
+
+Create a modular gesture system.
+
+Allow supported gestures to be assigned to actions such as: - Single
+shake: Send selected files. - Double shake: Cancel an active transfer
+where safely possible. - Other supported gestures: Open the transfer
+interface or perform another configured action.
+
+Allow sensitivity adjustments.
+
+Avoid unreliable gesture detection and accidental actions.
+
+16. PROXIMITY-BASED CONNECTION
+
+Explore optional proximity detection using supported technologies such
+as: - Bluetooth Low Energy. - NFC where available. - Other supported
+discovery methods.
+
+Do not assume all devices support these capabilities.
+
+Proximity must not bypass pairing or transfer authorization.
+
+Use Wi-Fi and WebRTC for actual file transmission.
+
+QR pairing and manual connection must remain available.
+
+17. APPLICATION SCREENS
+
+Implement the following interface sections.
+
+A. MAIN SCREEN - Official ShakeSend logo. - Connection status. -
+Connected device information. - File-selection button. - Selected-file
+queue. - Send button. - Shake-to-Send indicator. - Transfer activity.
+
+B. PAIRING SCREEN - QR-code pairing. - Device discovery where
+supported. - Manual connection. - Connection instructions.
+
+C. TRANSFER SCREEN - Selected files. - File sizes. - Transfer
+progress. - Transfer speed where measurable. - Cancel option. -
+Completion and failure states.
+
+D. INCOMING TRANSFER SCREEN - Sender details. - Incoming file list. -
+Accept and Reject actions.
+
+E. TRUSTED DEVICES SCREEN - Trusted-device list. - Trust management. -
+Automatic receiving preferences.
+
+F. SETTINGS SCREEN - Theme selection: Light, Dark, System Default. -
+Shake sensitivity. - Shake-to-Send. - Gesture customization. - Clipboard
+sharing. - Download/save preferences. - Privacy and security. - Transfer
+history preferences.
+
+G. TRANSFER HISTORY - Previous transfers. - Transfer direction. -
+Filename. - Date and time. - Transfer status.
+
+Store history locally.
+
+18. TRANSFER ENGINE AND PERFORMANCE
+
+Build a reliable transfer engine.
+
+Requirements: - Stream file data rather than unnecessarily loading
+entire files into memory. - Split data into appropriately sized chunks
+where required. - Implement backpressure. - Monitor peer connection
+state. - Display accurate transfer progress. - Support multiple files. -
+Allow cancellation. - Handle interrupted connections. - Verify file
+integrity using SHA-256 checksums where practical. - Handle duplicate
+filenames safely. - Preserve original file contents. - Avoid unnecessary
+memory consumption.
+
+Implement resumable transfers if practical without compromising the
+reliability of the initial release.
+
+Never display fake transfer speeds or artificial progress.
+
+19. SECURITY AND PRIVACY
+
+Implement: - Secure peer pairing. - Short-lived pairing credentials. -
+Peer authentication. - Incoming transfer approval. - Optional trusted
+devices. - Revocable trust. - Filename validation. - Path traversal
+protection. - File-size validation. - Transfer cancellation. - No
+automatic file execution. - No unnecessary personal information
+collection. - No cloud file storage. - No transmission of file contents
+through Vercel.
+
+Use the encrypted transport provided by WebRTC.
+
+Do not expose permanent credentials in URLs or QR codes.
+
+20. OFFLINE FUNCTIONALITY
+
+Configure the application as a proper PWA.
+
+Use a service worker to cache: - Application shell. - Required static
+assets. - Necessary interface resources.
+
+Requirements: - Previously loaded application should remain accessible
+offline where supported. - Installed application should retain its
+cached interface. - Local device-to-device transfers should work without
+internet when pairing and networking conditions permit. - No cloud
+service should be mandatory for file transmission. - Show appropriate
+offline indicators.
+
+Important: The first visit requires access to the hosted application.
+Offline access becomes available after the application has been loaded
+and its resources cached.
+
+21. LOCAL DATA STORAGE
+
+Use IndexedDB and other appropriate browser storage mechanisms for: -
+Application preferences. - Theme selection. - Transfer history. -
+Trusted-device information. - Temporary transfer metadata.
+
+Keep data local.
+
+Do not synchronize private device data to cloud storage.
+
+Provide an option to clear local application data and transfer history.
+
+22. RESPONSIVE DESIGN
+
+The application must work elegantly on: - Android phones. - Windows
+desktops. - Windows laptops. - Different screen resolutions. -
+Touchscreens. - Mouse and keyboard environments.
+
+MOBILE INTERFACE - Touch-friendly controls. - Simple navigation. - Large
+file-selection button. - Clear connection indicator. - Prominent Send
+action. - Shake-to-Send status.
+
+DESKTOP INTERFACE - Comfortable desktop layout. - Drag-and-drop file
+area. - Device information. - Transfer queue. - Incoming transfer
+notifications. - Clear navigation.
+
+Use the same brand identity, background design language and theme
+settings across both devices.
+
+Do not simply stretch the desktop interface onto mobile screens.
+
+23. PROJECT STRUCTURE
+
+Use a clean, modular project structure.
+
+Suggested structure:
+
+shakesend/ public/ logo/ icons/ manifest.webmanifest src/ components/
+pages/ layouts/ hooks/ services/ transfer/ webrtc/ pairing/ gestures/
+clipboard/ storage/ security/ themes/ styles/ utils/ tests/ package.json
+vite.config.ts README.md
+
+Adjust where technically necessary while maintaining a modular and
+maintainable codebase.
+
+24. DEVELOPMENT PHASES
+
+Build progressively.
+
+PHASE 1 — FOUNDATION AND VISUAL IDENTITY - Initialize React, TypeScript
+and Vite. - Integrate the official logo. - Study and implement the
+uploaded visual design reference. - Build the dark and light themes. -
+Implement System Default theme detection. - Create responsive mobile and
+desktop layouts. - Configure PWA installation.
+
+PHASE 2 — DEVICE PAIRING - QR-code pairing. - Connection
+establishment. - Device identification. - Connection indicators. -
+Same-Wi-Fi and hotspot testing.
+
+PHASE 3 — CORE FILE TRANSFERS - Android to Windows. - Windows to
+Android. - Multiple files. - Transfer progress. - Receiving and
+saving. - File integrity verification.
+
+PHASE 4 — SHAKE-TO-SEND - Sensor permission. - Shake detection. -
+Sensitivity controls. - Selected-file integration. - False-trigger
+testing.
+
+PHASE 5 — SECURITY - Incoming transfer approval. - Trusted devices. -
+Revocation. - Secure pairing.
+
+PHASE 6 — ADVANCED FUNCTIONALITY - Clipboard sharing. - Custom
+gestures. - Proximity discovery. - Transfer history.
+
+PHASE 7 — TESTING AND DEPLOYMENT - Android Chrome testing. - Windows
+Chrome testing. - Windows Edge testing. - PWA installation. - Offline
+caching. - Local transfers without internet. - Same-Wi-Fi testing. -
+Phone-hotspot testing. - Large-file testing. - Security testing. -
+Vercel deployment.
+
+25. TESTING REQUIREMENTS
+
+Do not consider ShakeSend complete simply because its interface looks
+good.
+
+Verify that the actual functionality works.
+
+Test: 1. Android connects to Windows. 2. Windows connects to Android. 3.
+Android sends a photo to Windows. 4. Android sends multiple photos to
+Windows. 5. Android sends videos to Windows. 6. Windows sends documents
+to Android. 7. Windows sends multiple files to Android. 8. Both devices
+show accurate transfer progress. 9. Shake-to-Send sends the selected
+files. 10. Unknown devices require approval. 11. Trusted-device settings
+work. 12. Clipboard sharing works where supported. 13. Transfers work
+over a phone hotspot. 14. Transfers work over the same Wi-Fi network.
+15. File contents are not uploaded to cloud storage. 16. The cached
+application opens offline. 17. Connection failures display
+understandable messages. 18. Light, Dark and System Default themes work
+correctly. 19. Theme preferences persist after restarting the
+application. 20. The uploaded logo appears correctly throughout the
+application. 21. The interface follows the uploaded green-and-black
+visual reference. 22. Light mode maintains the same brand identity using
+white and green.
+
+26. STRICT DEVELOPMENT RULES
+
+-   Build a genuine working application, not a visual mockup.
+-   Do not create fake connection indicators.
+-   Do not simulate successful transfers.
+-   Do not use buttons that do nothing.
+-   Do not display artificial transfer progress.
+-   Do not claim a transfer is complete before the receiving device
+    confirms successful receipt.
+-   Do not upload files to cloud storage.
+-   Do not introduce mandatory Firebase or Supabase dependencies.
+-   Do not introduce account registration or subscription requirements.
+-   Do not build separate Android and Windows codebases.
+-   Do not redesign the supplied logo.
+-   Do not copy the person, text or company identity from the website
+    reference.
+-   Do not ignore the supplied background and color reference.
+-   Do not make the light mode a simple color inversion.
+-   Do not remove existing working functionality when adding features.
+-   Handle permissions and errors properly.
+-   Test actual device behavior.
+-   Document important technical decisions.
+
+Do not claim that a browser supports a feature unless it has been
+implemented and tested in that environment.
+
+Where browser restrictions prevent a feature from working reliably,
+explain the limitation and provide the best supported fallback.
+
+27. FINAL PRODUCT EXPECTATION
+
+The finished application must be called ShakeSend.
+
+It must deliver: - One responsive web application. - Vercel hosting. -
+Android PWA installation. - Windows PWA installation. - Direct local
+file transfers. - Two-way file sharing. - Multiple-file selection. -
+Shake-to-Send. - QR-code pairing. - Device connection status. - Incoming
+transfer approval. - Optional trusted devices. - Clipboard sharing. -
+Customizable gestures. - Optional proximity functionality. - Local
+transfer history. - Offline application access after caching. -
+Professional visual identity based on the uploaded logo. - Dark mode. -
+Light mode. - System Default theme.
+
+The interface must closely follow the uploaded website screenshot’s
+visual language: deep black and forest-green backgrounds, luminous
+lime-green accents, layered rounded surfaces, abstract geometric
+decorations and premium lighting effects.
+
+Light mode must reinterpret the same visual language using clean white
+surfaces and green accents.
+
+The supplied ShakeSend logo must remain the official brand asset.
+
+FINAL DEVELOPMENT DIRECTIVE
+
+Build ShakeSend as a real, reliable and privacy-focused application.
+
+Prioritize the working peer-to-peer transfer engine before advanced
+functionality.
+
+Make sure both Android and Windows can genuinely connect and exchange
+files.
+
+Keep the interface simple, attractive and intuitive.
+
+The application should feel like a premium product, not a generic
+file-transfer utility.
+
+The core experience:
+
+OPEN. CONNECT. SELECT. SEND.
+
+And with Shake-to-Send:
+
+SELECT. SHAKE. SEND.
+
+ShakeSend — Your files. Your devices. Your local connection.

@@ -1,0 +1,6 @@
+{
+  "name": "ShakeSend",
+  "description": "Local-first peer-to-peer wireless file sharing between Android and Windows over WebRTC. Select, shake, and send directly without cloud storage.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

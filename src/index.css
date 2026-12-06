@@ -1,0 +1,84 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --ss-bg-canvas: #f5f8f4;
+    --ss-bg-surface: #ffffff;
+    --ss-bg-elevated: #edf4ec;
+    --ss-bg-forest: #10351b;
+    --ss-text-primary: #101810;
+    --ss-text-secondary: #586658;
+    --ss-border-subtle: rgba(16, 53, 27, 0.12);
+    --ss-accent-green: #18b83d;
+    --ss-accent-lime: #20d84a;
+  }
+
+  html.dark {
+    --ss-bg-canvas: #061109;
+    --ss-bg-surface: #0a1b10;
+    --ss-bg-elevated: #10351b;
+    --ss-bg-forest: #10351b;
+    --ss-text-primary: #f4faf5;
+    --ss-text-secondary: #98aa9a;
+    --ss-border-subtle: rgba(112, 255, 98, 0.14);
+    --ss-accent-green: #20d84a;
+    --ss-accent-lime: #70ff62;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--ss-bg-canvas);
+    color: var(--ss-text-primary);
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Architectural Dotted & Geometric Background System matching ShakeSend Visual Reference */
+.ss-dot-grid-dark {
+  background-image: radial-gradient(rgba(112, 255, 98, 0.16) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.ss-dot-grid-light {
+  background-image: radial-gradient(rgba(16, 53, 27, 0.11) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.ss-arch-grid-dark {
+  background-image:
+    linear-gradient(to right, rgba(32, 216, 74, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(32, 216, 74, 0.06) 1px, transparent 1px);
+  background-size: 96px 96px;
+}
+
+.ss-arch-grid-light {
+  background-image:
+    linear-gradient(to right, rgba(16, 53, 27, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(16, 53, 27, 0.045) 1px, transparent 1px);
+  background-size: 96px 96px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
