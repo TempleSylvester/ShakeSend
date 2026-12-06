@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Monitor, Moon, Sun, Trash2, Vibrate } from 'lucide-react';
+import { Monitor, Moon, Smartphone, Sun, Trash2, Vibrate } from 'lucide-react';
 import type { ShakePermissionState } from '../gestures/useShakeGestures';
 import type { AppPreferences, GestureAction, ThemeMode } from '../types/shakesend';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsScreenProps {
   preferences: AppPreferences;
@@ -46,6 +47,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           All preferences and device settings are saved locally on this device.
         </p>
       </div>
+
+      {/* Install on Device */}
+      <section className="rounded-3xl border border-[#10351B]/12 dark:border-[#70FF62]/18 bg-white dark:bg-[#0A1B10] p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#10351B] text-[#70FF62]">
+            <Smartphone className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-[#101810] dark:text-white">
+              Install App on Device
+            </h2>
+            <p className="text-xs sm:text-sm text-[#586658] dark:text-[#98AA9A]">
+              Add ShakeSend to your Android home screen or Windows desktop for instant launch and offline hotspot use.
+            </p>
+          </div>
+        </div>
+        <PWAInstallButton alwaysShowInSettings />
+      </section>
 
       {/* Appearance & Theme Selector */}
       <section className="rounded-3xl border border-[#10351B]/12 dark:border-[#70FF62]/18 bg-white dark:bg-[#0A1B10] p-6 shadow-sm space-y-4">
@@ -279,6 +298,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <label className="flex items-center justify-between gap-4 cursor-pointer">
           <div>
             <p className="text-sm font-medium text-[#101810] dark:text-white">
+              Pair Once &amp; Auto-Reconnect Paired Devices
+            </p>
+            <p className="text-xs text-[#586658] dark:text-[#98AA9A]">
+              Remember paired devices so future file transfers reconnect automatically without scanning QR or entering codes again.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={preferences.autoReconnectPaired}
+            onChange={(e) => onUpdatePreferences({ autoReconnectPaired: e.target.checked })}
+            className="h-5 w-5 rounded accent-[#20D84A]"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 cursor-pointer">
+          <div>
+            <p className="text-sm font-medium text-[#101810] dark:text-white">
               Save Local Transfer History
             </p>
             <p className="text-xs text-[#586658] dark:text-[#98AA9A]">
@@ -291,6 +327,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             onChange={(e) => onUpdatePreferences({ saveHistory: e.target.checked })}
             className="h-5 w-5 rounded accent-[#20D84A]"
           />
+        </label>
+
+        <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <div>
+            <p className="text-sm font-medium text-[#101810] dark:text-white">
+              Max File Size Limit
+            </p>
+            <p className="text-xs text-[#586658] dark:text-[#98AA9A]">
+              Set to Unlimited for bulk folders, HD videos, and large archives.
+            </p>
+          </div>
+          <select
+            value={preferences.maxFileSizeMB}
+            onChange={(e) => onUpdatePreferences({ maxFileSizeMB: Number(e.target.value) })}
+            className="min-h-[42px] rounded-xl border border-[#10351B]/15 dark:border-white/15 bg-[#F5F8F4] dark:bg-[#061109] px-3 text-sm text-[#101810] dark:text-white shrink-0"
+          >
+            <option value={0}>Unlimited (Maxed)</option>
+            <option value={4096}>4 GB per file</option>
+            <option value={10240}>10 GB per file</option>
+          </select>
         </label>
 
         <div className="pt-4 border-t border-[#10351B]/10 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

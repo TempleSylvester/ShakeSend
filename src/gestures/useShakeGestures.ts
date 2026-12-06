@@ -85,11 +85,11 @@ export function useShakeGestures({
       return;
     }
 
-    // Map sensitivity 1..10 to linear acceleration threshold 22..9 m/s^2
+    // Map sensitivity 1..10 to linear acceleration threshold 17.25..6.0 m/s^2
     const clampedSens = Math.min(10, Math.max(1, sensitivity));
-    const threshold = 23.5 - clampedSens * 1.45;
-    const cooldownMs = 1900;
-    const burstWindowMs = 550;
+    const threshold = 18.5 - clampedSens * 1.25;
+    const cooldownMs = 1500;
+    const burstWindowMs = 650;
 
     const handleMotion = (event: DeviceMotionEvent) => {
       if (document.visibilityState !== 'visible') return;
@@ -97,6 +97,7 @@ export function useShakeGestures({
       let ax = 0;
       let ay = 0;
       let az = 0;
+      let hasLinear = false;
 
       if (
         event.acceleration &&
@@ -107,7 +108,12 @@ export function useShakeGestures({
         ax = event.acceleration.x;
         ay = event.acceleration.y;
         az = event.acceleration.z;
-      } else if (event.accelerationIncludingGravity) {
+        if (Math.abs(ax) + Math.abs(ay) + Math.abs(az) > 0.05) {
+          hasLinear = true;
+        }
+      }
+
+      if (!hasLinear && event.accelerationIncludingGravity) {
         const gx = event.accelerationIncludingGravity.x ?? 0;
         const gy = event.accelerationIncludingGravity.y ?? 0;
         const gz = event.accelerationIncludingGravity.z ?? 0;
@@ -126,12 +132,12 @@ export function useShakeGestures({
         ax = gx - g.x;
         ay = gy - g.y;
         az = gz - g.z;
-      } else {
+      } else if (!hasLinear) {
         return;
       }
 
       const magnitude = Math.sqrt(ax * ax + ay * ay + az * az);
-      const normalized = Math.min(1, magnitude / (threshold * 1.35));
+      const normalized = Math.min(1, magnitude / (threshold * 1.25));
       setShakeEnergy((prev) => (normalized > prev ? normalized : prev * 0.85));
 
       const now = performance.now();
@@ -139,18 +145,18 @@ export function useShakeGestures({
 
       if (magnitude >= threshold) {
         const spikes = spikeTimestampsRef.current.filter((t) => now - t < burstWindowMs);
-        // Require at least 120ms between distinct reversals/peaks to avoid single-frame noise
-        if (spikes.length === 0 || now - spikes[spikes.length - 1] > 110) {
+        // Require at least 90ms between reversals/peaks to avoid single-frame sensor jitter
+        if (spikes.length === 0 || now - spikes[spikes.length - 1] > 90) {
           spikes.push(now);
           spikeTimestampsRef.current = spikes;
         }
 
-        // Require 3 distinct acceleration peaks in 550ms to prevent accidental walking triggers
-        if (spikes.length >= 3) {
+        // 2+ distinct peaks in 650ms triggers an intentional shake immediately
+        if (spikes.length >= 2) {
           spikeTimestampsRef.current = [];
           if (!enableDoubleShake) {
             lastGestureAtRef.current = now;
-            triggerHapticAndLabel('Single Shake Detected');
+            triggerHapticAndLabel('Shake Detected — Sending');
             singleCallbackRef.current();
             return;
           }
@@ -161,9 +167,9 @@ export function useShakeGestures({
             disambigTimerRef.current = window.setTimeout(() => {
               burstCountRef.current = 0;
               lastGestureAtRef.current = performance.now();
-              triggerHapticAndLabel('Single Shake Detected');
+              triggerHapticAndLabel('Shake Detected');
               singleCallbackRef.current();
-            }, 680);
+            }, 580);
           } else if (burstCountRef.current >= 2) {
             if (disambigTimerRef.current) clearTimeout(disambigTimerRef.current);
             burstCountRef.current = 0;

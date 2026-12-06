@@ -99,6 +99,7 @@ export interface TrustedDevice {
   deviceName: string;
   deviceType: DevicePlatform;
   fingerprint: string;
+  pairSecret?: string;
   autoAccept: boolean;
   addedAt: number;
   lastConnectedAt: number;
@@ -135,6 +136,7 @@ export interface AppPreferences {
   localOnlyIce: boolean;
   maxFileSizeMB: number;
   saveHistory: boolean;
+  autoReconnectPaired: boolean;
 }
 
 export interface ClipboardSharedItem {
@@ -143,4 +145,31 @@ export interface ClipboardSharedItem {
   direction: 'sent' | 'received';
   peerName: string;
   timestamp: number;
+}
+
+export interface GroupMember {
+  sessionId: string;
+  deviceId: string;
+  deviceName: string;
+  deviceType: DevicePlatform;
+  status: 'connecting' | 'connected' | 'disconnected';
+  transferStatus?: ActiveTransferState['status'];
+  transferredBytes?: number;
+  totalBytes?: number;
+  errorMessage?: string;
+}
+
+export interface ActiveGroupHostState {
+  groupCode: string;
+  groupToken: string;
+  groupName: string;
+  expiresAt: number;
+  members: GroupMember[];
+}
+
+export interface JoinedGroupState {
+  hostSessionId: string;
+  hostName: string;
+  groupName: string;
+  autoAcceptDrops: boolean;
 }

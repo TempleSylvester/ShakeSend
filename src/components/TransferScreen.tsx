@@ -8,19 +8,24 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatBytes, formatSpeed } from '../security/validation';
-import type { ActiveTransferState } from '../types/shakesend';
+import type { ActiveTransferState, GroupMember } from '../types/shakesend';
+import { DeviceIcon } from './DeviceIcon';
 
 interface TransferScreenProps {
   transfer: ActiveTransferState | null;
+  groupMembers?: GroupMember[];
   onCancel: () => void;
   onDownloadFile: (blobUrl: string, filename: string) => void;
+  onDownloadAll: () => void;
   onBackToMain: () => void;
 }
 
 export const TransferScreen: React.FC<TransferScreenProps> = ({
   transfer,
+  groupMembers,
   onCancel,
   onDownloadFile,
+  onDownloadAll,
   onBackToMain,
 }) => {
   if (!transfer) {
@@ -52,6 +57,7 @@ export const TransferScreen: React.FC<TransferScreenProps> = ({
     transfer.status === 'transferring' ||
     transfer.status === 'awaiting_approval' ||
     transfer.status === 'awaiting_ack';
+  const activeGroupRecipients = (groupMembers || []).filter((m) => Boolean(m.transferStatus));
 
   return (
     <div className="space-y-6">
@@ -119,8 +125,57 @@ export const TransferScreen: React.FC<TransferScreenProps> = ({
           </p>
         )}
 
+        {activeGroupRecipients.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#586658] dark:text-[#98AA9A]">
+              Group Delivery Status ({activeGroupRecipients.length} devices)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {activeGroupRecipients.map((m) => {
+                const mPct =
+                  m.totalBytes && m.totalBytes > 0
+                    ? Math.min(100, Math.round(((m.transferredBytes || 0) / m.totalBytes) * 100))
+                    : 0;
+                return (
+                  <div
+                    key={m.sessionId}
+                    className="rounded-2xl border border-[#10351B]/12 dark:border-[#70FF62]/15 bg-[#F5F8F4] dark:bg-[#061109] p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <DeviceIcon
+                          platform={m.deviceType}
+                          className="w-4 h-4 text-[#18B83D] dark:text-[#70FF62] shrink-0"
+                        />
+                        <span className="text-xs font-semibold text-[#101810] dark:text-white truncate">
+                          {m.deviceName}
+                        </span>
+                      </div>
+                      <span className="font-mono text-xs font-bold text-[#18B83D] dark:text-[#70FF62] shrink-0">
+                        {m.transferStatus === 'completed'
+                          ? 'Verified'
+                          : m.transferStatus === 'transferring'
+                            ? `${mPct}%`
+                            : m.transferStatus?.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#10351B]/10 dark:bg-white/10">
+                      <div
+                        className="h-full bg-[#20D84A] transition-all duration-150"
+                        style={{
+                          width: `${m.transferStatus === 'completed' ? 100 : mPct}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="space-y-3 pt-2">
-          {transfer.files.map((file) => {
+          {transfer.files.slice(0, 150).map((file) => {
             const fPct =
               file.size > 0
                 ? Math.min(100, Math.round((file.transferredBytes / file.size) * 100))
@@ -179,6 +234,11 @@ export const TransferScreen: React.FC<TransferScreenProps> = ({
               </div>
             );
           })}
+          {transfer.files.length > 150 && (
+            <div className="rounded-2xl border border-[#10351B]/10 dark:border-white/10 bg-[#F5F8F4] dark:bg-[#061109] px-4 py-3 text-center text-xs text-[#586658] dark:text-[#98AA9A]">
+              + {transfer.files.length - 150} more files in bulk batch ({transfer.files.length} total)
+            </div>
+          )}
         </div>
 
         {transfer.status === 'completed' && (
@@ -195,14 +255,10 @@ export const TransferScreen: React.FC<TransferScreenProps> = ({
               transfer.files.some((f) => Boolean(f.blobUrl)) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    for (const f of transfer.files) {
-                      if (f.blobUrl) onDownloadFile(f.blobUrl, f.name);
-                    }
-                  }}
+                  onClick={onDownloadAll}
                   className="min-h-[40px] rounded-xl bg-[#20D84A] px-4 py-2 text-xs font-bold text-[#061109] hover:bg-[#70FF62] whitespace-nowrap shrink-0"
                 >
-                  Save All
+                  Save All ({transfer.files.filter((f) => Boolean(f.blobUrl)).length})
                 </button>
               )}
           </div>

@@ -19,6 +19,7 @@ import { IncomingTransferDialog } from './components/IncomingTransferDialog';
 import { MainScreen } from './components/MainScreen';
 import { PairingScreen } from './components/PairingScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { PWAInstallModal } from './components/PWAInstallModal';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TransferScreen } from './components/TransferScreen';
 import { TrustedDevicesScreen } from './components/TrustedDevicesScreen';
@@ -34,6 +35,7 @@ export default function App() {
   const isOnline = useOnlineStatus();
 
   const [activeScreen, setActiveScreen] = useState<AppScreen>('main');
+  const [pairingTab, setPairingTab] = useState<'pair' | 'group'>('pair');
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
@@ -48,19 +50,37 @@ export default function App() {
     }
   }, [session.connectionStatus, activeScreen]);
 
+  const isGroupHostConnected = Boolean(
+    session.activeGroup && session.activeGroup.members.some((m) => m.status === 'connected'),
+  );
+  const isConnectedForSend = session.connectionStatus === 'connected' || isGroupHostConnected;
+
+  const isTransferRunning = Boolean(
+    session.activeTransfer &&
+      (session.activeTransfer.status === 'transferring' ||
+        session.activeTransfer.status === 'awaiting_approval' ||
+        session.activeTransfer.status === 'awaiting_ack'),
+  );
+
   const executeGestureAction = useCallback(
     (action: GestureAction) => {
       switch (action) {
         case 'send_files':
-          if (session.connectionStatus === 'connected' && session.queuedFiles.length > 0) {
-            void session.sendQueuedFiles();
+          if (
+            isConnectedForSend &&
+            session.queuedFiles.length > 0 &&
+            activeScreen !== 'main' &&
+            activeScreen !== 'transfer'
+          ) {
+            setActiveScreen('transfer');
           }
+          void session.sendQueuedFiles();
           break;
         case 'cancel_transfer':
           session.cancelActiveTransfer();
           break;
         case 'sync_clipboard':
-          if (session.connectionStatus === 'connected') {
+          if (isConnectedForSend) {
             void session.clipboard.shareFromDeviceClipboard();
           }
           break;
@@ -72,13 +92,13 @@ export default function App() {
           break;
       }
     },
-    [session],
+    [activeScreen, isConnectedForSend, session],
   );
 
   const shake = useShakeGestures({
     enabled: session.preferences.shakeEnabled,
     sensitivity: session.preferences.shakeSensitivity,
-    enableDoubleShake: session.preferences.doubleShakeAction !== 'none',
+    enableDoubleShake: session.preferences.doubleShakeAction !== 'none' && isTransferRunning,
     onSingleShake: () => executeGestureAction(session.preferences.singleShakeAction),
     onDoubleShake: () => executeGestureAction(session.preferences.doubleShakeAction),
   });
@@ -210,7 +230,14 @@ export default function App() {
             connectedPeer={session.connectedPeer}
             connectionError={session.connectionError}
             onDismissError={session.clearConnectionError}
-            onNavigate={setActiveScreen}
+            onNavigate={(screen) => {
+              if (screen === 'pairing') setPairingTab('pair');
+              setActiveScreen(screen);
+            }}
+            onOpenGroupMode={() => {
+              setPairingTab('group');
+              setActiveScreen('pairing');
+            }}
             onDisconnect={session.disconnectPeer}
             onReconnect={session.reconnectLastPeer}
             queuedFiles={session.queuedFiles}
@@ -221,6 +248,7 @@ export default function App() {
             activeTransfer={session.activeTransfer}
             onCancelTransfer={session.cancelActiveTransfer}
             onDownloadFile={session.triggerDownload}
+            onDownloadAll={() => session.downloadAllFiles(session.activeTransfer?.files || [])}
             preferences={session.preferences}
             shakeSupported={shake.supported}
             shakePermission={shake.permission}
@@ -233,17 +261,29 @@ export default function App() {
             onCopySnippet={session.clipboard.copySnippet}
             isPeerTrusted={isPeerTrusted}
             onTrustPeer={() => void session.trustCurrentPeer(false)}
+            trustedDevices={session.trustedDevices}
+            onConnectTrustedDevice={session.connectToTrustedDevice}
+            activeGroup={session.activeGroup}
+            joinedGroup={session.joinedGroup}
+            onCloseGroup={session.closeGroup}
+            onLeaveGroup={session.leaveGroup}
+            onToggleJoinedGroupAutoAccept={session.toggleJoinedGroupAutoAccept}
           />
         )}
 
         {activeScreen === 'pairing' && (
           <PairingScreen
+            initialMode={pairingTab}
             signalingConnected={session.signalingConnected}
             signalingMode={session.signalingMode}
             pairCode={session.pairCode}
             pairToken={session.pairToken}
             pairExpiresAt={session.pairExpiresAt}
             nearbyPeers={session.nearbyPeers}
+            trustedDevices={session.trustedDevices}
+            autoReconnectPaired={session.preferences.autoReconnectPaired}
+            onToggleAutoReconnect={(val) => void session.updatePreferences({ autoReconnectPaired: val })}
+            onConnectTrustedDevice={session.connectToTrustedDevice}
             connectionStatus={session.connectionStatus}
             connectionError={session.connectionError}
             onRotateCode={session.rotatePairingCode}
@@ -252,14 +292,24 @@ export default function App() {
             onCreateOfflineOffer={session.createOfflineOffer}
             onAcceptOfflineOffer={session.acceptOfflineOffer}
             onCompleteOfflineAnswer={session.completeOfflineAnswer}
+            activeGroup={session.activeGroup}
+            joinedGroup={session.joinedGroup}
+            onCreateGroup={session.createGroup}
+            onCloseGroup={session.closeGroup}
+            onJoinGroupByCode={session.joinGroupByCode}
+            onLeaveGroup={session.leaveGroup}
+            onRemoveGroupMember={session.removeGroupMember}
+            onGoToSend={() => setActiveScreen('main')}
           />
         )}
 
         {activeScreen === 'transfer' && (
           <TransferScreen
             transfer={session.activeTransfer}
+            groupMembers={session.activeGroup?.members}
             onCancel={session.cancelActiveTransfer}
             onDownloadFile={session.triggerDownload}
+            onDownloadAll={() => session.downloadAllFiles(session.activeTransfer?.files || [])}
             onBackToMain={() => setActiveScreen('main')}
           />
         )}
@@ -268,6 +318,9 @@ export default function App() {
           <TrustedDevicesScreen
             connectedPeer={session.connectedPeer}
             trustedDevices={session.trustedDevices}
+            autoReconnectPaired={session.preferences.autoReconnectPaired}
+            onToggleAutoReconnect={(val) => void session.updatePreferences({ autoReconnectPaired: val })}
+            onConnectTrustedDevice={session.connectToTrustedDevice}
             onTrustConnectedPeer={(autoAccept) => void session.trustCurrentPeer(autoAccept)}
             onToggleAutoAccept={(dev) => void session.toggleTrustedAutoAccept(dev)}
             onRevokeTrust={(id) => void session.revokeTrustedDevice(id)}
@@ -403,6 +456,9 @@ export default function App() {
           }
         />
       )}
+
+      {/* Install on Device Popup (dismissible; always recoverable in Settings) */}
+      <PWAInstallModal visible={!showSplash} />
     </div>
   );
 }

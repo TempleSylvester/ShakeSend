@@ -16,7 +16,7 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 // Ephemeral pairing code alphabet (excludes ambiguous O/0, I/1)
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-const PAIR_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const PAIR_CODE_TTL_MS = 60 * 60 * 1000; // 60 minutes
 const MAX_SIGNALING_PAYLOAD_BYTES = 64 * 1024; // 64 KB hard limit — never relays files
 
 type DevicePlatform = 'android' | 'windows' | 'ios' | 'macos' | 'linux' | 'unknown';
@@ -102,15 +102,34 @@ async function startServer(): Promise<void> {
 
   const clientsBySession = new Map<string, PeerClient>();
   const sessionByPairCode = new Map<string, string>();
+  const sessionByDeviceId = new Map<string, string>();
+  const groupsByCode = new Map<
+    string,
+    {
+      groupCode: string;
+      groupToken: string;
+      groupName: string;
+      hostSessionId: string;
+      expiresAt: number;
+    }
+  >();
 
   function allocateUniquePairCode(): string {
     for (let attempt = 0; attempt < 20; attempt++) {
       const code = generatePairCode();
-      if (!sessionByPairCode.has(code)) {
+      if (!sessionByPairCode.has(code) && !groupsByCode.has(code)) {
         return code;
       }
     }
     return generatePairCode();
+  }
+
+  function removeGroupsForHost(hostSessionId: string): void {
+    for (const [code, grp] of groupsByCode.entries()) {
+      if (grp.hostSessionId === hostSessionId) {
+        groupsByCode.delete(code);
+      }
+    }
   }
 
   function broadcastDiscoveryUpdates(networkKey: string): void {
@@ -203,6 +222,7 @@ async function startServer(): Promise<void> {
           client.deviceName = sanitizeShortText(msg.deviceName, 48, 'ShakeSend Device');
           client.deviceType = normalizePlatform(msg.deviceType);
           client.discoverable = msg.discoverable !== false;
+          sessionByDeviceId.set(client.deviceId, client.sessionId);
           broadcastDiscoveryUpdates(client.networkKey);
           break;
         }
@@ -280,8 +300,121 @@ async function startServer(): Promise<void> {
           break;
         }
 
+        case 'reconnect-hello': {
+          const targetDeviceId = sanitizeShortText(msg.targetDeviceId, 64, '');
+          const targetSessionId = sessionByDeviceId.get(targetDeviceId);
+          const target = targetSessionId ? clientsBySession.get(targetSessionId) : undefined;
+          if (!target || target.sessionId === client.sessionId) {
+            break;
+          }
+          sendJson(target.ws, {
+            type: 'reconnect-hello',
+            fromSessionId: client.sessionId,
+            fromDeviceId: client.deviceId,
+            fromDeviceName: client.deviceName,
+            fromDeviceType: client.deviceType,
+            pairSecret: typeof msg.pairSecret === 'string' ? msg.pairSecret.slice(0, 96) : '',
+          });
+          break;
+        }
+
+        case 'reconnect-hello-ack': {
+          const toSessionId = sanitizeShortText(msg.toSessionId, 64, '');
+          const target = clientsBySession.get(toSessionId);
+          if (!target) break;
+          sendJson(target.ws, {
+            type: 'reconnect-hello-ack',
+            fromSessionId: client.sessionId,
+            fromDeviceId: client.deviceId,
+            fromDeviceName: client.deviceName,
+            fromDeviceType: client.deviceType,
+            pairSecret: typeof msg.pairSecret === 'string' ? msg.pairSecret.slice(0, 96) : '',
+          });
+          break;
+        }
+
+        case 'create-group': {
+          removeGroupsForHost(client.sessionId);
+          const groupCode = allocateUniquePairCode();
+          const groupToken = generateEphemeralToken();
+          const groupName = sanitizeShortText(
+            msg.groupName,
+            40,
+            `${client.deviceName}'s Group`,
+          );
+          const expiresAt = Date.now() + PAIR_CODE_TTL_MS;
+          groupsByCode.set(groupCode, {
+            groupCode,
+            groupToken,
+            groupName,
+            hostSessionId: client.sessionId,
+            expiresAt,
+          });
+          sendJson(ws, {
+            type: 'group-created',
+            groupCode,
+            groupToken,
+            groupName,
+            expiresAt,
+          });
+          break;
+        }
+
+        case 'close-group': {
+          removeGroupsForHost(client.sessionId);
+          break;
+        }
+
+        case 'group-join': {
+          const targetCode = sanitizeShortText(msg.targetCode, 12, '').toUpperCase();
+          const providedToken = sanitizeShortText(msg.pairToken, 64, '');
+          const group = groupsByCode.get(targetCode);
+          if (!group || group.hostSessionId === client.sessionId) {
+            sendJson(ws, {
+              type: 'pair-error',
+              message: 'No active group found for that group code.',
+            });
+            return;
+          }
+          if (Date.now() > group.expiresAt) {
+            groupsByCode.delete(targetCode);
+            sendJson(ws, {
+              type: 'pair-error',
+              message: 'That group code has expired. Create a new group on the host device.',
+            });
+            return;
+          }
+          if (providedToken && providedToken !== group.groupToken) {
+            sendJson(ws, {
+              type: 'pair-error',
+              message: 'Group QR token is invalid or expired.',
+            });
+            return;
+          }
+          const host = clientsBySession.get(group.hostSessionId);
+          if (!host) {
+            groupsByCode.delete(targetCode);
+            sendJson(ws, {
+              type: 'pair-error',
+              message: 'Group host is offline.',
+            });
+            return;
+          }
+          sendJson(host.ws, {
+            type: 'group-join',
+            fromSessionId: client.sessionId,
+            fromDeviceId: client.deviceId,
+            fromDeviceName: client.deviceName,
+            fromDeviceType: client.deviceType,
+            viaQrToken: Boolean(providedToken && providedToken === group.groupToken),
+          });
+          break;
+        }
+
         case 'pair-accept':
         case 'pair-reject':
+        case 'group-closed':
+        case 'group-kick':
         case 'webrtc-offer':
         case 'webrtc-answer':
         case 'webrtc-ice': {
@@ -302,6 +435,8 @@ async function startServer(): Promise<void> {
             fromDeviceId: client.deviceId,
             fromDeviceName: client.deviceName,
             fromDeviceType: client.deviceType,
+            channelScope: msg.channelScope === 'group' ? 'group' : undefined,
+            groupName: typeof msg.groupName === 'string' ? msg.groupName.slice(0, 48) : undefined,
             sdp: msg.sdp,
             candidate: msg.candidate,
             reason: typeof msg.reason === 'string' ? msg.reason.slice(0, 120) : undefined,
@@ -316,7 +451,11 @@ async function startServer(): Promise<void> {
     });
 
     ws.on('close', () => {
+      removeGroupsForHost(client.sessionId);
       sessionByPairCode.delete(client.pairCode);
+      if (sessionByDeviceId.get(client.deviceId) === sessionId) {
+        sessionByDeviceId.delete(client.deviceId);
+      }
       clientsBySession.delete(sessionId);
       broadcastDiscoveryUpdates(client.networkKey);
     });
@@ -327,7 +466,11 @@ async function startServer(): Promise<void> {
     const now = Date.now();
     for (const [id, client] of clientsBySession.entries()) {
       if (now - client.lastSeen > 90_000 && client.ws.readyState !== WebSocket.OPEN) {
+        removeGroupsForHost(id);
         sessionByPairCode.delete(client.pairCode);
+        if (sessionByDeviceId.get(client.deviceId) === id) {
+          sessionByDeviceId.delete(client.deviceId);
+        }
         clientsBySession.delete(id);
       }
     }

@@ -22,8 +22,9 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   clipboardSyncEnabled: true,
   autoDownloadReceived: false,
   localOnlyIce: false,
-  maxFileSizeMB: 2048,
+  maxFileSizeMB: 0,
   saveHistory: true,
+  autoReconnectPaired: true,
 };
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -51,13 +52,33 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-export function getOrCreateLocalDeviceIdentity(): { deviceId: string; fingerprint: string } {
+export function getOrCreateLocalDeviceIdentity(): {
+  deviceId: string;
+  fingerprint: string;
+  pairKey: string;
+} {
+  let existingDeviceId = '';
+  let existingFingerprint = '';
+  let existingPairKey = '';
   try {
     const raw = localStorage.getItem(DEVICE_IDENTITY_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as { deviceId?: string; fingerprint?: string };
+      const parsed = JSON.parse(raw) as {
+        deviceId?: string;
+        fingerprint?: string;
+        pairKey?: string;
+      };
       if (parsed.deviceId && parsed.fingerprint) {
-        return { deviceId: parsed.deviceId, fingerprint: parsed.fingerprint };
+        existingDeviceId = parsed.deviceId;
+        existingFingerprint = parsed.fingerprint;
+        existingPairKey = parsed.pairKey || '';
+        if (existingPairKey) {
+          return {
+            deviceId: existingDeviceId,
+            fingerprint: existingFingerprint,
+            pairKey: existingPairKey,
+          };
+        }
       }
     }
   } catch {
@@ -65,19 +86,31 @@ export function getOrCreateLocalDeviceIdentity(): { deviceId: string; fingerprin
   }
 
   const deviceId =
-    typeof crypto !== 'undefined' && crypto.randomUUID
+    existingDeviceId ||
+    (typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID()
-      : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
-  const randBytes = new Uint8Array(8);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(randBytes);
+  let fingerprint = existingFingerprint;
+  if (!fingerprint) {
+    const randBytes = new Uint8Array(8);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(randBytes);
+    }
+    fingerprint = Array.from(randBytes)
+      .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
+      .join(':');
   }
-  const fingerprint = Array.from(randBytes)
-    .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
-    .join(':');
 
-  const identity = { deviceId, fingerprint };
+  const keyBytes = new Uint8Array(24);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(keyBytes);
+  }
+  const pairKey = Array.from(keyBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  const identity = { deviceId, fingerprint, pairKey };
   try {
     localStorage.setItem(DEVICE_IDENTITY_KEY, JSON.stringify(identity));
   } catch {

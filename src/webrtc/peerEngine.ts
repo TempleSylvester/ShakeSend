@@ -13,9 +13,10 @@ import type {
   TransferFileProgress,
 } from '../types/shakesend';
 
-const CHUNK_SIZE = 64 * 1024; // 64 KB chunks for stable WebRTC DataChannel streaming
-const MAX_BUFFERED_AMOUNT = 1024 * 1024; // 1 MB backpressure ceiling
-const BUFFERED_LOW_THRESHOLD = 256 * 1024; // 256 KB threshold
+const READ_BLOCK_SIZE = 4 * 1024 * 1024; // 4 MB disk/blob read blocks to minimize async slice overhead
+const DEFAULT_CHUNK_SIZE = 192 * 1024; // 192 KB DataChannel frames for high-speed LAN/hotspot streaming
+const MAX_BUFFERED_AMOUNT = 8 * 1024 * 1024; // 8 MB backpressure ceiling for max Wi-Fi/hotspot throughput
+const BUFFERED_LOW_THRESHOLD = 2 * 1024 * 1024; // 2 MB low-water mark
 
 export type PeerEngineCallbacks = {
   onChannelOpen: (peerInfo: PeerDeviceInfo) => void;
@@ -24,6 +25,7 @@ export type PeerEngineCallbacks = {
   onTransferUpdate: (transfer: ActiveTransferState) => void;
   onIncomingTransferRequest: (request: IncomingTransferRequest) => void;
   onClipboardReceived: (text: string, fromName: string) => void;
+  onPairCredentialsReceived?: (peerInfo: PeerDeviceInfo, pairSecret: string) => void;
   onError: (message: string) => void;
 };
 
@@ -40,6 +42,12 @@ interface PendingReceiveContext {
   currentFileReceived: number;
   currentHasher: IncrementalSha256 | null;
   usedNames: Set<string>;
+  lastUiEmit: number;
+}
+
+interface PendingBulkOfferBuffer {
+  transferId: string;
+  rawFiles: Array<{ id: string; name: string; size: number; mimeType: string }>;
 }
 
 interface PendingSendContext {
@@ -68,6 +76,7 @@ export class WebRTCPeerEngine {
   private remotePeer: PeerDeviceInfo | null = null;
   private pendingSend: PendingSendContext | null = null;
   private pendingReceive: PendingReceiveContext | null = null;
+  private pendingBulkOffer: PendingBulkOfferBuffer | null = null;
   private maxFileSizeMB: number;
   private localOnlyIce: boolean;
   private isTrustedAutoAccept: (deviceId: string, fingerprint?: string) => boolean;
@@ -103,6 +112,14 @@ export class WebRTCPeerEngine {
     this.localOnlyIce = options.localOnlyIce;
   }
 
+  private getEffectiveChunkSize(): number {
+    const sctpMax = this.pc?.sctp?.maxMessageSize;
+    if (sctpMax && Number.isFinite(sctpMax) && sctpMax >= 65536) {
+      return Math.min(DEFAULT_CHUNK_SIZE, Math.max(64 * 1024, Math.floor(sctpMax * 0.75)));
+    }
+    return 128 * 1024;
+  }
+
   private createPeerConnection(remoteSessionId: string, remoteSeedInfo?: Partial<PeerDeviceInfo>): RTCPeerConnection {
     this.closeConnection();
 
@@ -134,7 +151,7 @@ export class WebRTCPeerEngine {
           'Direct peer-to-peer connection failed. Ensure both devices are on the same Wi-Fi or mobile hotspot and not blocked by AP isolation or strict firewall.',
         );
         this.callbacks.onChannelClose('Connection failed');
-      } else if (state === 'disconnected' || state === 'closed') {
+      } else if (state === 'closed') {
         this.callbacks.onChannelClose('Peer disconnected');
       }
     };
@@ -239,7 +256,7 @@ export class WebRTCPeerEngine {
     this.attachDataChannel(channel);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    await this.waitForIceGatheringComplete(pc, 2500);
+    await this.waitForIceGatheringComplete(pc, 6000);
     const bundle = {
       v: 1,
       role: 'offer',
@@ -267,7 +284,7 @@ export class WebRTCPeerEngine {
     await pc.setRemoteDescription(new RTCSessionDescription(parsed.sdp));
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    await this.waitForIceGatheringComplete(pc, 2500);
+    await this.waitForIceGatheringComplete(pc, 6000);
     const bundle = {
       v: 1,
       role: 'answer',
@@ -337,6 +354,19 @@ export class WebRTCPeerEngine {
       text: text.slice(0, 64_000),
       senderName: this.localIdentity.deviceName,
       timestamp: Date.now(),
+    });
+    return true;
+  }
+
+  sendPairCredentials(pairKey: string): boolean {
+    if (!this.isConnected() || !pairKey) return false;
+    this.sendControl({
+      type: 'peer-pair-token',
+      deviceId: this.localIdentity.deviceId,
+      deviceName: this.localIdentity.deviceName,
+      deviceType: this.localIdentity.deviceType,
+      fingerprint: this.localIdentity.fingerprint,
+      pairKey,
     });
     return true;
   }
@@ -431,18 +461,41 @@ export class WebRTCPeerEngine {
     try {
       emitSend('awaiting_approval');
 
-      // Send transfer offer and wait for peer approval (unless trusted auto-accept on peer)
-      this.sendControl({
-        type: 'transfer-offer',
-        transferId,
-        totalSize: totalBytes,
-        files: queuedFiles.map((q) => ({
-          id: q.id,
-          name: q.sanitizedName,
-          size: q.size,
-          mimeType: q.mimeType,
-        })),
-      });
+      // Send transfer offer (automatically chunked into batches for large bulk transfers > 200 files)
+      const offerFiles = queuedFiles.map((q) => ({
+        id: q.id,
+        name: q.sanitizedName,
+        size: q.size,
+        mimeType: q.mimeType,
+      }));
+
+      if (offerFiles.length <= 200) {
+        this.sendControl({
+          type: 'transfer-offer',
+          transferId,
+          totalSize: totalBytes,
+          files: offerFiles,
+        });
+      } else {
+        this.sendControl({
+          type: 'transfer-offer-init',
+          transferId,
+          totalSize: totalBytes,
+          totalCount: offerFiles.length,
+        });
+        for (let i = 0; i < offerFiles.length; i += 200) {
+          await this.waitForBackpressure();
+          this.sendControl({
+            type: 'transfer-offer-batch',
+            transferId,
+            files: offerFiles.slice(i, i + 200),
+          });
+        }
+        this.sendControl({
+          type: 'transfer-offer-ready',
+          transferId,
+        });
+      }
 
       const approval = await new Promise<{ accepted: boolean; reason?: string }>((resolve) => {
         ctx.resolveApproval = (accepted, reason) => resolve({ accepted, reason });
@@ -462,6 +515,7 @@ export class WebRTCPeerEngine {
       ctx.startedAt = performance.now();
       emitSend('transferring');
 
+      const chunkSize = this.getEffectiveChunkSize();
       let lastUiEmit = 0;
 
       for (let idx = 0; idx < queuedFiles.length; idx++) {
@@ -485,23 +539,37 @@ export class WebRTCPeerEngine {
 
         while (offset < item.file.size) {
           if (ctx.cancelled) break;
-          await this.waitForBackpressure();
-          if (ctx.cancelled || !this.dc || this.dc.readyState !== 'open') break;
+          const blockEnd = Math.min(offset + READ_BLOCK_SIZE, item.file.size);
+          const blockBuf = await item.file.slice(offset, blockEnd).arrayBuffer();
+          const blockBytes = new Uint8Array(blockBuf);
+          hasher.update(blockBytes);
 
-          const sliceEnd = Math.min(offset + CHUNK_SIZE, item.file.size);
-          const buf = await item.file.slice(offset, sliceEnd).arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          hasher.update(bytes);
+          let pos = 0;
+          while (pos < blockBytes.byteLength) {
+            if (ctx.cancelled) break;
+            if (this.dc && this.dc.bufferedAmount > MAX_BUFFERED_AMOUNT) {
+              await this.waitForBackpressure();
+            }
+            if (ctx.cancelled || !this.dc || this.dc.readyState !== 'open') break;
 
-          this.dc.send(buf);
-          offset = sliceEnd;
-          fileProg.transferredBytes = offset;
-          ctx.sentBytes += bytes.byteLength;
+            const end = Math.min(pos + chunkSize, blockBytes.byteLength);
+            const sliceView = blockBytes.subarray(pos, end);
+            this.dc.send(sliceView);
+            pos = end;
+            offset += sliceView.byteLength;
+            fileProg.transferredBytes = offset;
+            ctx.sentBytes += sliceView.byteLength;
 
-          const now = performance.now();
-          if (now - lastUiEmit >= 80 || offset === item.file.size) {
-            lastUiEmit = now;
-            emitSend('transferring');
+            const now = performance.now();
+            if (now - lastUiEmit >= 80 || offset === item.file.size) {
+              lastUiEmit = now;
+              emitSend('transferring');
+            }
+          }
+
+          // Keep UI responsive during multi-GB transfers without stalling high-speed pipes
+          if (offset < item.file.size && !ctx.cancelled) {
+            await new Promise<void>((r) => setTimeout(r, 0));
           }
         }
 
@@ -573,7 +641,7 @@ export class WebRTCPeerEngine {
           clearInterval(poll);
           resolve();
         }
-      }, 40);
+      }, 4);
       dc.addEventListener('bufferedamountlow', onLow);
     });
   }
@@ -601,6 +669,25 @@ export class WebRTCPeerEngine {
         break;
       }
 
+      case 'peer-pair-token': {
+        const peerInfo: PeerDeviceInfo = {
+          sessionId: this.remotePeer?.sessionId || 'peer',
+          deviceId: String(msg.deviceId || this.remotePeer?.deviceId || 'peer'),
+          deviceName: sanitizeFilename(String(msg.deviceName || this.remotePeer?.deviceName || 'Connected Device')).slice(0, 48),
+          deviceType: (msg.deviceType as DevicePlatform) || this.remotePeer?.deviceType || 'unknown',
+          fingerprint:
+            typeof msg.fingerprint === 'string'
+              ? msg.fingerprint
+              : this.remotePeer?.fingerprint,
+        };
+        this.remotePeer = peerInfo;
+        const pairSecret = typeof msg.pairKey === 'string' ? msg.pairKey : '';
+        if (pairSecret && peerInfo.deviceId && peerInfo.deviceId !== 'peer') {
+          this.callbacks.onPairCredentialsReceived?.(peerInfo, pairSecret);
+        }
+        break;
+      }
+
       case 'clipboard-sync': {
         const text = typeof msg.text === 'string' ? msg.text : '';
         const fromName =
@@ -614,77 +701,43 @@ export class WebRTCPeerEngine {
       case 'transfer-offer': {
         const transferId = String(msg.transferId || '');
         const rawFiles = Array.isArray(msg.files) ? msg.files : [];
-        const usedNames = new Set<string>();
+        this.finalizeIncomingOffer(transferId, rawFiles);
+        break;
+      }
 
-        let totalSize = 0;
-        const files: TransferFileProgress[] = [];
-
-        for (const entry of rawFiles) {
-          if (!entry || typeof entry !== 'object') continue;
-          const obj = entry as Record<string, unknown>;
-          const size = Number(obj.size || 0);
-          const check = validateFileSize(size, this.maxFileSizeMB);
-          if (!check.valid) {
-            this.sendControl({
-              type: 'transfer-reject',
-              transferId,
-              reason: check.reason,
-            });
-            this.callbacks.onError(check.reason || 'Incoming file rejected due to size limit.');
-            return;
-          }
-          const safeName = deduplicateFilename(String(obj.name || 'file'), usedNames);
-          totalSize += size;
-          files.push({
-            id: String(obj.id || files.length),
-            name: safeName,
-            size,
-            mimeType: typeof obj.mimeType === 'string' ? obj.mimeType : 'application/octet-stream',
-            transferredBytes: 0,
-            status: 'pending',
-          });
-        }
-
-        const peerId = this.remotePeer?.deviceId || 'unknown';
-        const peerName = this.remotePeer?.deviceName || 'Unknown Device';
-        const peerType = this.remotePeer?.deviceType || 'unknown';
-
-        this.pendingReceive = {
+      case 'transfer-offer-init': {
+        const transferId = String(msg.transferId || '');
+        this.pendingBulkOffer = {
           transferId,
-          peerName,
-          peerDeviceId: peerId,
-          startedAt: performance.now(),
-          files,
-          totalBytes: totalSize,
-          receivedBytes: 0,
-          activeFileIndex: -1,
-          currentFileChunks: [],
-          currentFileReceived: 0,
-          currentHasher: null,
-          usedNames,
+          rawFiles: [],
         };
+        break;
+      }
 
-        // Check if sender is explicitly trusted with auto-accept enabled
-        const autoAccept = this.isTrustedAutoAccept(peerId, this.remotePeer?.fingerprint);
-        if (autoAccept) {
-          this.sendControl({ type: 'transfer-accept', transferId });
-          this.emitReceiveState('transferring');
-        } else {
-          this.emitReceiveState('awaiting_approval');
-          this.callbacks.onIncomingTransferRequest({
-            transferId,
-            fromDeviceId: peerId,
-            fromDeviceName: peerName,
-            fromDeviceType: peerType,
-            files: files.map((f) => ({
-              id: f.id,
-              name: f.name,
-              size: f.size,
-              mimeType: f.mimeType,
-            })),
-            totalSize,
-            receivedAt: Date.now(),
-          });
+      case 'transfer-offer-batch': {
+        const transferId = String(msg.transferId || '');
+        const batch = Array.isArray(msg.files) ? msg.files : [];
+        if (this.pendingBulkOffer && this.pendingBulkOffer.transferId === transferId) {
+          for (const entry of batch) {
+            if (!entry || typeof entry !== 'object') continue;
+            const obj = entry as Record<string, unknown>;
+            this.pendingBulkOffer.rawFiles.push({
+              id: String(obj.id || this.pendingBulkOffer.rawFiles.length),
+              name: String(obj.name || 'file'),
+              size: Number(obj.size || 0),
+              mimeType: typeof obj.mimeType === 'string' ? obj.mimeType : 'application/octet-stream',
+            });
+          }
+        }
+        break;
+      }
+
+      case 'transfer-offer-ready': {
+        const transferId = String(msg.transferId || '');
+        if (this.pendingBulkOffer && this.pendingBulkOffer.transferId === transferId) {
+          const collected = this.pendingBulkOffer.rawFiles;
+          this.pendingBulkOffer = null;
+          this.finalizeIncomingOffer(transferId, collected);
         }
         break;
       }
@@ -812,6 +865,81 @@ export class WebRTCPeerEngine {
     }
   }
 
+  private finalizeIncomingOffer(transferId: string, rawFiles: unknown[]): void {
+    const usedNames = new Set<string>();
+    let totalSize = 0;
+    const files: TransferFileProgress[] = [];
+
+    for (const entry of rawFiles) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const size = Number(obj.size || 0);
+      const check = validateFileSize(size, this.maxFileSizeMB);
+      if (!check.valid) {
+        this.sendControl({
+          type: 'transfer-reject',
+          transferId,
+          reason: check.reason,
+        });
+        this.callbacks.onError(check.reason || 'Incoming file rejected due to size limit.');
+        return;
+      }
+      const safeName = deduplicateFilename(String(obj.name || 'file'), usedNames);
+      totalSize += size;
+      files.push({
+        id: String(obj.id || files.length),
+        name: safeName,
+        size,
+        mimeType: typeof obj.mimeType === 'string' ? obj.mimeType : 'application/octet-stream',
+        transferredBytes: 0,
+        status: 'pending',
+      });
+    }
+
+    const peerId = this.remotePeer?.deviceId || 'unknown';
+    const peerName = this.remotePeer?.deviceName || 'Unknown Device';
+    const peerType = this.remotePeer?.deviceType || 'unknown';
+
+    this.pendingReceive = {
+      transferId,
+      peerName,
+      peerDeviceId: peerId,
+      startedAt: performance.now(),
+      files,
+      totalBytes: totalSize,
+      receivedBytes: 0,
+      activeFileIndex: -1,
+      currentFileChunks: [],
+      currentFileReceived: 0,
+      currentHasher: null,
+      usedNames,
+      lastUiEmit: 0,
+    };
+
+    // Check if sender is explicitly trusted with auto-accept enabled
+    const autoAccept = this.isTrustedAutoAccept(peerId, this.remotePeer?.fingerprint);
+    if (autoAccept) {
+      this.sendControl({ type: 'transfer-accept', transferId });
+      this.emitReceiveState('transferring');
+    } else {
+      this.emitReceiveState('awaiting_approval');
+      this.callbacks.onIncomingTransferRequest({
+        transferId,
+        fromDeviceId: peerId,
+        fromDeviceName: peerName,
+        fromDeviceType: peerType,
+        files: files.map((f) => ({
+          id: f.id,
+          name: f.name,
+          size: f.size,
+          mimeType: f.mimeType,
+        })),
+        totalSize,
+        receivedAt: Date.now(),
+      });
+    }
+  }
+
   private handleBinaryChunk(bytes: Uint8Array): void {
     const rx = this.pendingReceive;
     if (!rx || rx.activeFileIndex < 0) return;
@@ -824,7 +952,11 @@ export class WebRTCPeerEngine {
     rx.currentHasher?.update(bytes);
     fileMeta.transferredBytes = rx.currentFileReceived;
 
-    this.emitReceiveState('transferring');
+    const now = performance.now();
+    if (now - rx.lastUiEmit >= 80 || rx.currentFileReceived >= fileMeta.size) {
+      rx.lastUiEmit = now;
+      this.emitReceiveState('transferring');
+    }
   }
 
   private emitReceiveState(
@@ -866,6 +998,7 @@ export class WebRTCPeerEngine {
       this.pendingSend = null;
     }
     this.pendingReceive = null;
+    this.pendingBulkOffer = null;
     if (this.dc) {
       try {
         this.dc.close();

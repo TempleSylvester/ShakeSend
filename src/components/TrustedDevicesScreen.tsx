@@ -1,11 +1,14 @@
 import React from 'react';
-import { ShieldCheck, ShieldOff, Trash2, UserPlus } from 'lucide-react';
+import { Link2, ShieldCheck, ShieldOff, Trash2, UserPlus } from 'lucide-react';
 import type { PeerDeviceInfo, TrustedDevice } from '../types/shakesend';
 import { DeviceIcon, formatPlatformLabel } from './DeviceIcon';
 
 interface TrustedDevicesScreenProps {
   connectedPeer: PeerDeviceInfo | null;
   trustedDevices: TrustedDevice[];
+  autoReconnectPaired: boolean;
+  onToggleAutoReconnect: (enabled: boolean) => void;
+  onConnectTrustedDevice: (device: TrustedDevice) => void;
   onTrustConnectedPeer: (autoAccept: boolean) => void;
   onToggleAutoAccept: (device: TrustedDevice) => void;
   onRevokeTrust: (deviceId: string) => void;
@@ -14,6 +17,9 @@ interface TrustedDevicesScreenProps {
 export const TrustedDevicesScreen: React.FC<TrustedDevicesScreenProps> = ({
   connectedPeer,
   trustedDevices,
+  autoReconnectPaired,
+  onToggleAutoReconnect,
+  onConnectTrustedDevice,
   onTrustConnectedPeer,
   onToggleAutoAccept,
   onRevokeTrust,
@@ -25,12 +31,29 @@ export const TrustedDevicesScreen: React.FC<TrustedDevicesScreenProps> = ({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-[#101810] dark:text-white">
-          Trusted Devices
+          Trusted &amp; Paired Devices
         </h1>
         <p className="text-sm text-[#586658] dark:text-[#98AA9A]">
-          Manage devices allowed to send files without manual prompts. Unknown devices and devices on the same Wi-Fi always require explicit approval.
+          Devices paired once stay remembered for future transfers without re-scanning QR codes or typing pairing codes.
         </p>
       </div>
+
+      <label className="flex items-center justify-between gap-4 rounded-3xl border border-[#10351B]/12 dark:border-[#70FF62]/18 bg-white dark:bg-[#0A1B10] p-5 shadow-sm cursor-pointer">
+        <div>
+          <p className="text-sm font-bold text-[#101810] dark:text-white">
+            Pair Once &amp; Auto-Reconnect
+          </p>
+          <p className="text-xs text-[#586658] dark:text-[#98AA9A]">
+            Automatically reconnect to saved paired devices on future file transfers with no re-pairing required.
+          </p>
+        </div>
+        <input
+          type="checkbox"
+          checked={autoReconnectPaired}
+          onChange={(e) => onToggleAutoReconnect(e.target.checked)}
+          className="h-5 w-5 rounded accent-[#20D84A] shrink-0"
+        />
+      </label>
 
       {connectedPeer && !isConnectedAlreadyTrusted && (
         <section className="rounded-3xl border border-[#20D84A]/35 bg-[#EDF4EC] dark:bg-[#10351B]/55 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -107,7 +130,18 @@ export const TrustedDevicesScreen: React.FC<TrustedDevicesScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 shrink-0">
+                  {device.pairSecret && connectedPeer?.deviceId !== device.deviceId && (
+                    <button
+                      type="button"
+                      onClick={() => onConnectTrustedDevice(device)}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#20D84A] px-3.5 py-1.5 text-xs font-bold text-[#061109] hover:bg-[#70FF62]"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Connect</span>
+                    </button>
+                  )}
+
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-[#101810] dark:text-[#B4FF9B] cursor-pointer">
                     <input
                       type="checkbox"
@@ -124,7 +158,7 @@ export const TrustedDevicesScreen: React.FC<TrustedDevicesScreenProps> = ({
                     className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/20"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Revoke</span>
+                    <span>Forget</span>
                   </button>
                 </div>
               </div>

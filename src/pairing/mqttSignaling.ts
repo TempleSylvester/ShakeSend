@@ -1,7 +1,7 @@
 import type { DevicePlatform } from '../types/shakesend';
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-const PAIR_CODE_TTL_MS = 10 * 60 * 1000;
+const PAIR_CODE_TTL_MS = 60 * 60 * 1000; // 60 minutes
 const MQTT_BROKERS = [
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
@@ -126,6 +126,12 @@ export class MqttSignalingClient {
   private pairCode = generatePairCode();
   private pairToken = generateToken();
   private pairExpiresAt = Date.now() + PAIR_CODE_TTL_MS;
+  private activeGroup: {
+    groupCode: string;
+    groupToken: string;
+    groupName: string;
+    expiresAt: number;
+  } | null = null;
 
   private deviceInfo: {
     deviceId: string;
@@ -174,7 +180,7 @@ export class MqttSignalingClient {
         if (!openedConnack && !this.closed) {
           ws.close();
         }
-      }, 4000);
+      }, 10_000);
 
       ws.onopen = () => {
         const clientId = `ss_${this.sessionId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
@@ -238,6 +244,12 @@ export class MqttSignalingClient {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.sendBytes(buildSubscribePacket(this.packetIdCounter++, `${TOPIC_PREFIX}/code/${this.pairCode}`));
     this.sendBytes(buildSubscribePacket(this.packetIdCounter++, `${TOPIC_PREFIX}/peer/${this.sessionId}`));
+    if (this.deviceInfo.deviceId) {
+      this.sendBytes(buildSubscribePacket(this.packetIdCounter++, `${TOPIC_PREFIX}/device/${this.deviceInfo.deviceId}`));
+    }
+    if (this.activeGroup) {
+      this.sendBytes(buildSubscribePacket(this.packetIdCounter++, `${TOPIC_PREFIX}/group/${this.activeGroup.groupCode}`));
+    }
   }
 
   private parseMqttFrames(bytes: Uint8Array, onConnack: () => void): void {
@@ -324,7 +336,40 @@ export class MqttSignalingClient {
       return;
     }
 
-    if (type === 'pair-received') {
+    if (type === 'group-join') {
+      const fromSessionId = String(msg.fromSessionId || '');
+      if (!fromSessionId || fromSessionId === this.sessionId || !this.activeGroup) return;
+
+      if (Date.now() > this.activeGroup.expiresAt) {
+        this.publishToPeer(fromSessionId, {
+          type: 'pair-error',
+          message: 'That group code has expired. Create a new group on the host device.',
+        });
+        return;
+      }
+
+      const providedToken = typeof msg.pairToken === 'string' ? msg.pairToken : '';
+      if (providedToken && providedToken !== this.activeGroup.groupToken) {
+        this.publishToPeer(fromSessionId, {
+          type: 'pair-error',
+          message: 'Group QR token invalid or expired.',
+        });
+        return;
+      }
+
+      this.publishToPeer(fromSessionId, { type: 'group-join-received' });
+      this.onMessageCallback({
+        type: 'group-join',
+        fromSessionId,
+        fromDeviceId: String(msg.fromDeviceId || fromSessionId),
+        fromDeviceName: String(msg.fromDeviceName || 'Device'),
+        fromDeviceType: (msg.fromDeviceType as DevicePlatform) || 'unknown',
+        viaQrToken: Boolean(providedToken && providedToken === this.activeGroup.groupToken),
+      });
+      return;
+    }
+
+    if (type === 'pair-received' || type === 'group-join-received') {
       if (this.pendingAckTimer) {
         clearTimeout(this.pendingAckTimer);
         this.pendingAckTimer = null;
@@ -336,6 +381,10 @@ export class MqttSignalingClient {
       type === 'pair-accept' ||
       type === 'pair-reject' ||
       type === 'pair-error' ||
+      type === 'group-closed' ||
+      type === 'group-kick' ||
+      type === 'reconnect-hello' ||
+      type === 'reconnect-hello-ack' ||
       type === 'webrtc-offer' ||
       type === 'webrtc-answer' ||
       type === 'webrtc-ice'
@@ -404,7 +453,7 @@ export class MqttSignalingClient {
             type: 'pair-error',
             message: 'No active device found for that pairing code. Check the code and ensure both devices are online.',
           });
-        }, 4500);
+        }, 15_000);
 
         return this.publishToTopic(`${TOPIC_PREFIX}/code/${targetCode}`, {
           type: 'pair-request',
@@ -416,6 +465,89 @@ export class MqttSignalingClient {
         });
       }
 
+      case 'create-group': {
+        if (this.activeGroup && this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.sendBytes(
+            buildUnsubscribePacket(this.packetIdCounter++, `${TOPIC_PREFIX}/group/${this.activeGroup.groupCode}`),
+          );
+        }
+        const groupCode = generatePairCode();
+        const groupToken = generateToken();
+        const groupName =
+          typeof payload.groupName === 'string' && payload.groupName.trim()
+            ? payload.groupName.trim().slice(0, 40)
+            : `${this.deviceInfo.deviceName}'s Group`;
+        const expiresAt = Date.now() + PAIR_CODE_TTL_MS;
+        this.activeGroup = { groupCode, groupToken, groupName, expiresAt };
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.sendBytes(
+            buildSubscribePacket(this.packetIdCounter++, `${TOPIC_PREFIX}/group/${groupCode}`),
+          );
+        }
+        this.onMessageCallback({
+          type: 'group-created',
+          groupCode,
+          groupToken,
+          groupName,
+          expiresAt,
+        });
+        return true;
+      }
+
+      case 'close-group': {
+        if (this.activeGroup && this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.sendBytes(
+            buildUnsubscribePacket(this.packetIdCounter++, `${TOPIC_PREFIX}/group/${this.activeGroup.groupCode}`),
+          );
+        }
+        this.activeGroup = null;
+        return true;
+      }
+
+      case 'group-join': {
+        const targetCode = String(payload.targetCode || '').toUpperCase().trim();
+        if (!targetCode || (this.activeGroup && targetCode === this.activeGroup.groupCode)) {
+          this.onMessageCallback({
+            type: 'pair-error',
+            message: 'Enter a valid group code created by the sender.',
+          });
+          return false;
+        }
+        if (this.pendingAckTimer) clearTimeout(this.pendingAckTimer);
+        this.pendingAckTimer = window.setTimeout(() => {
+          this.pendingAckTimer = null;
+          this.onMessageCallback({
+            type: 'pair-error',
+            message: 'No active group found for that code. Check the code and ensure the host is online.',
+          });
+        }, 15_000);
+
+        return this.publishToTopic(`${TOPIC_PREFIX}/group/${targetCode}`, {
+          type: 'group-join',
+          fromSessionId: this.sessionId,
+          fromDeviceId: this.deviceInfo.deviceId,
+          fromDeviceName: this.deviceInfo.deviceName,
+          fromDeviceType: this.deviceInfo.deviceType,
+          pairToken: typeof payload.pairToken === 'string' ? payload.pairToken : '',
+        });
+      }
+
+      case 'reconnect-hello': {
+        const targetDeviceId = String(payload.targetDeviceId || '').trim();
+        if (!targetDeviceId || targetDeviceId === this.deviceInfo.deviceId) return false;
+        return this.publishToTopic(`${TOPIC_PREFIX}/device/${targetDeviceId}`, {
+          type: 'reconnect-hello',
+          fromSessionId: this.sessionId,
+          fromDeviceId: this.deviceInfo.deviceId,
+          fromDeviceName: this.deviceInfo.deviceName,
+          fromDeviceType: this.deviceInfo.deviceType,
+          pairSecret: typeof payload.pairSecret === 'string' ? payload.pairSecret : '',
+        });
+      }
+
+      case 'reconnect-hello-ack':
+      case 'group-closed':
+      case 'group-kick':
       case 'pair-accept':
       case 'pair-reject':
       case 'webrtc-offer':
