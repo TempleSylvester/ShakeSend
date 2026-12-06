@@ -5,12 +5,16 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+interface WindowWithInstallCapture extends Window {
+  __shakesendDeferredInstallPrompt?: BeforeInstallPromptEvent | null;
+}
+
 const DISMISS_STORAGE_KEY = 'shakesend_install_popup_dismissed_v1';
 
 interface SharedPWAState {
   deferredPrompt: BeforeInstallPromptEvent | null;
   isInstalled: boolean;
-  isIOS: boolean;
+  isInIframe: boolean;
   popupDismissed: boolean;
 }
 
@@ -20,7 +24,7 @@ let initialized = false;
 const sharedState: SharedPWAState = {
   deferredPrompt: null,
   isInstalled: false,
-  isIOS: false,
+  isInIframe: false,
   popupDismissed: false,
 };
 
@@ -34,13 +38,22 @@ function initSharedPWAListeners() {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
 
+  const win = window as WindowWithInstallCapture;
+
   const isStandalone =
     window.matchMedia('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true;
   sharedState.isInstalled = isStandalone;
 
-  const ua = window.navigator.userAgent.toLowerCase();
-  sharedState.isIOS = /iphone|ipad|ipod/.test(ua);
+  try {
+    sharedState.isInIframe = window.self !== window.top;
+  } catch {
+    sharedState.isInIframe = true;
+  }
+
+  if (win.__shakesendDeferredInstallPrompt) {
+    sharedState.deferredPrompt = win.__shakesendDeferredInstallPrompt;
+  }
 
   try {
     sharedState.popupDismissed = localStorage.getItem(DISMISS_STORAGE_KEY) === 'true';
@@ -50,28 +63,42 @@ function initSharedPWAListeners() {
 
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
-    sharedState.deferredPrompt = e as BeforeInstallPromptEvent;
+    const promptEvt = e as BeforeInstallPromptEvent;
+    win.__shakesendDeferredInstallPrompt = promptEvt;
+    sharedState.deferredPrompt = promptEvt;
     notifyAll();
   });
 
-  window.addEventListener('appinstalled', () => {
+  window.addEventListener('shakesend:install-ready', () => {
+    if (win.__shakesendDeferredInstallPrompt) {
+      sharedState.deferredPrompt = win.__shakesendDeferredInstallPrompt;
+      notifyAll();
+    }
+  });
+
+  const markInstalled = () => {
+    win.__shakesendDeferredInstallPrompt = null;
     sharedState.isInstalled = true;
     sharedState.deferredPrompt = null;
     sharedState.popupDismissed = true;
     notifyAll();
-  });
+  };
+
+  window.addEventListener('appinstalled', markInstalled);
+  window.addEventListener('shakesend:app-installed', markInstalled);
 
   const mediaQuery = window.matchMedia('(display-mode: standalone)');
   if (typeof mediaQuery.addEventListener === 'function') {
     mediaQuery.addEventListener('change', (evt) => {
       if (evt.matches) {
-        sharedState.isInstalled = true;
-        sharedState.deferredPrompt = null;
-        notifyAll();
+        markInstalled();
       }
     });
   }
 }
+
+// Initialize immediately on module load so early beforeinstallprompt events are never lost
+initSharedPWAListeners();
 
 export function usePWAInstall() {
   initSharedPWAListeners();
@@ -85,19 +112,42 @@ export function usePWAInstall() {
     };
   }, []);
 
-  const install = useCallback(async (): Promise<boolean> => {
-    const promptEvent = sharedState.deferredPrompt;
-    if (!promptEvent) return false;
+  const install = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
+    const win = window as WindowWithInstallCapture;
+    let promptEvent = sharedState.deferredPrompt || win.__shakesendDeferredInstallPrompt || null;
+
+    if (!promptEvent && 'serviceWorker' in navigator) {
+      // Wait briefly in case Service Worker finishes activating and triggers beforeinstallprompt
+      await new Promise<void>((resolve) => {
+        const done = () => resolve();
+        const timer = window.setTimeout(done, 900);
+        const onReady = () => {
+          window.clearTimeout(timer);
+          window.removeEventListener('shakesend:install-ready', onReady);
+          done();
+        };
+        window.addEventListener('shakesend:install-ready', onReady, { once: true });
+      });
+      promptEvent = sharedState.deferredPrompt || win.__shakesendDeferredInstallPrompt || null;
+    }
+
+    if (!promptEvent) {
+      return 'unavailable';
+    }
+
     await promptEvent.prompt();
     const { outcome } = await promptEvent.userChoice;
+    win.__shakesendDeferredInstallPrompt = null;
+    sharedState.deferredPrompt = null;
+
     if (outcome === 'accepted') {
       sharedState.isInstalled = true;
-      sharedState.deferredPrompt = null;
       sharedState.popupDismissed = true;
       notifyAll();
-      return true;
+      return 'accepted';
     }
-    return false;
+    notifyAll();
+    return 'dismissed';
   }, []);
 
   const dismissPopup = useCallback(() => {
@@ -113,7 +163,7 @@ export function usePWAInstall() {
   return {
     isInstallable: Boolean(sharedState.deferredPrompt),
     isInstalled: sharedState.isInstalled,
-    isIOS: sharedState.isIOS,
+    isInIframe: sharedState.isInIframe,
     popupDismissed: sharedState.popupDismissed,
     install,
     dismissPopup,

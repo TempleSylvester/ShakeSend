@@ -19,6 +19,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      window.__shakesendDeferredInstallPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__shakesendDeferredInstallPrompt = e;
+        window.dispatchEvent(new Event('shakesend:install-ready'));
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__shakesendDeferredInstallPrompt = null;
+        window.dispatchEvent(new Event('shakesend:app-installed'));
+      });
+    </script>
   </head>
   <body class="bg-[#061109] text-white antialiased selection:bg-[#20D84A]/30 selection:text-[#B4FF9B]">
     <div id="root"></div>

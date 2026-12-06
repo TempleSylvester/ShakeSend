@@ -252,6 +252,8 @@ export default function App() {
             preferences={session.preferences}
             shakeSupported={shake.supported}
             shakePermission={shake.permission}
+            shakeSensorActive={shake.sensorActive}
+            shakeSensorBlocked={shake.sensorBlocked}
             shakeEnergy={shake.shakeEnergy}
             lastGestureLabel={shake.lastGestureLabel}
             onRequestShakePermission={() => void shake.requestSensorPermission()}

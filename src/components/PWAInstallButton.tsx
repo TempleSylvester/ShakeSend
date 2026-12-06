@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, X } from 'lucide-react';
+import { CheckCircle2, Download, ExternalLink } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -11,8 +11,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   compact = false,
   alwaysShowInSettings = false,
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showGuideModal, setShowGuideModal] = useState(false);
+  const { isInstallable, isInstalled, isInIframe, install } = usePWAInstall();
+  const [installing, setInstalling] = useState(false);
+  const [unavailableMsg, setUnavailableMsg] = useState<string | null>(null);
 
   if (isInstalled) {
     if (!alwaysShowInSettings) return null;
@@ -24,81 +25,67 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     );
   }
 
+  const handleDirectInstall = async () => {
+    setUnavailableMsg(null);
+    setInstalling(true);
+    try {
+      const outcome = await install();
+      if (outcome === 'unavailable') {
+        setUnavailableMsg('Native installer is unavailable in this browser session or already installed.');
+      }
+    } finally {
+      setInstalling(false);
+    }
+  };
+
   if (isInstallable) {
     return (
       <button
         type="button"
-        onClick={() => void install()}
-        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#20D84A] px-4 py-2 text-xs sm:text-sm font-bold text-[#061109] shadow-sm shadow-[#20D84A]/25 hover:bg-[#70FF62] transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
+        disabled={installing}
+        onClick={() => void handleDirectInstall()}
+        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#20D84A] px-4 py-2 text-xs sm:text-sm font-bold text-[#061109] shadow-sm shadow-[#20D84A]/25 hover:bg-[#70FF62] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>{compact ? 'Install' : 'Install on Device'}</span>
+        <span>
+          {installing ? 'Installing...' : compact ? 'Install' : 'Install on Device'}
+        </span>
       </button>
     );
   }
 
-  if (isIOS || alwaysShowInSettings) {
+  if (alwaysShowInSettings) {
+    if (isInIframe) {
+      return (
+        <a
+          href={typeof window !== 'undefined' ? window.location.href : '/'}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#20D84A] px-4 py-2 text-xs sm:text-sm font-bold text-[#061109] shadow-sm shadow-[#20D84A]/25 hover:bg-[#70FF62] transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
+        >
+          <ExternalLink className="w-4 h-4 shrink-0" />
+          <span>Open Standalone to Install</span>
+        </a>
+      );
+    }
+
     return (
-      <>
+      <div className="flex flex-col sm:items-end gap-1.5">
         <button
           type="button"
-          onClick={() => setShowGuideModal(true)}
-          className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[42px] ${
-            alwaysShowInSettings
-              ? 'bg-[#20D84A] text-[#061109] font-bold hover:bg-[#70FF62]'
-              : 'border border-[#10351B]/20 dark:border-[#70FF62]/25 bg-white dark:bg-[#0A1B10] text-[#101810] dark:text-[#B4FF9B] hover:bg-[#EDF4EC] dark:hover:bg-[#10351B]'
-          }`}
+          disabled={installing}
+          onClick={() => void handleDirectInstall()}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#20D84A] px-4 py-2 text-xs sm:text-sm font-bold text-[#061109] shadow-sm shadow-[#20D84A]/25 hover:bg-[#70FF62] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
         >
           <Download className="w-4 h-4 shrink-0" />
-          <span>{alwaysShowInSettings ? 'Install on Device' : 'Install'}</span>
+          <span>{installing ? 'Checking...' : 'Install on Device'}</span>
         </button>
-
-        {showGuideModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-3xl border border-[#10351B]/15 dark:border-[#70FF62]/20 bg-white dark:bg-[#0A1B10] p-6 shadow-2xl">
-              <div className="flex items-center justify-between gap-4">
-                <h3 className="text-lg font-bold text-[#101810] dark:text-white">
-                  Install ShakeSend
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowGuideModal(false)}
-                  aria-label="Close install guide"
-                  className="p-2 rounded-xl text-[#586658] dark:text-[#98AA9A] hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              {isIOS ? (
-                <p className="mt-3 text-sm text-[#586658] dark:text-[#98AA9A] leading-relaxed">
-                  1. Tap the <strong className="text-[#101810] dark:text-white">Share</strong> button in Safari.
-                  <br />
-                  2. Scroll down and select{' '}
-                  <strong className="text-[#101810] dark:text-white">Add to Home Screen</strong>.
-                </p>
-              ) : (
-                <p className="mt-3 text-sm text-[#586658] dark:text-[#98AA9A] leading-relaxed">
-                  1. Open your browser menu (<strong className="text-[#101810] dark:text-white">⋮</strong>{' '}
-                  in Chrome or Edge).
-                  <br />
-                  2. Tap{' '}
-                  <strong className="text-[#101810] dark:text-white">
-                    Install app / Add to Home screen
-                  </strong>
-                  .
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowGuideModal(false)}
-                className="mt-5 w-full rounded-xl bg-[#20D84A] py-2.5 text-sm font-bold text-[#061109] hover:bg-[#70FF62] transition-colors"
-              >
-                Got it
-              </button>
-            </div>
-          </div>
+        {unavailableMsg && (
+          <p className="text-[11px] text-amber-600 dark:text-amber-300 max-w-xs sm:text-right">
+            {unavailableMsg}
+          </p>
         )}
-      </>
+      </div>
     );
   }
 

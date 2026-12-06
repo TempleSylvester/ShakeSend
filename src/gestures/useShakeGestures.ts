@@ -31,6 +31,9 @@ export function useShakeGestures({
     const dme = window.DeviceMotionEvent as unknown as DeviceMotionEventWithPermission;
     return typeof dme.requestPermission === 'function' ? 'unknown' : 'granted';
   });
+  const [sensorActive, setSensorActive] = useState<boolean>(false);
+  const [sensorBlocked, setSensorBlocked] = useState<boolean>(false);
+  const [recheckTick, setRecheckTick] = useState<number>(0);
   const [shakeEnergy, setShakeEnergy] = useState<number>(0);
   const [lastGestureLabel, setLastGestureLabel] = useState<string | null>(null);
 
@@ -44,9 +47,30 @@ export function useShakeGestures({
   const lastGestureAtRef = useRef<number>(0);
   const burstCountRef = useRef<number>(0);
   const disambigTimerRef = useRef<number | null>(null);
+  const sensorActiveRef = useRef(false);
 
   useEffect(() => {
-    setSupported(typeof window !== 'undefined' && 'DeviceMotionEvent' in window);
+    const hasDme = typeof window !== 'undefined' && 'DeviceMotionEvent' in window;
+    setSupported(hasDme);
+    if (!hasDme) return;
+
+    // Check Chromium Permissions API for accelerometer if exposed
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      void navigator.permissions
+        .query({ name: 'accelerometer' as PermissionName })
+        .then((status) => {
+          if (status.state === 'denied') {
+            setPermission('denied');
+          }
+          status.onchange = () => {
+            if (status.state === 'denied') setPermission('denied');
+            else if (status.state === 'granted') setPermission('granted');
+          };
+        })
+        .catch(() => {
+          // Many browsers (Firefox/Safari) throw on unknown PermissionName; ignore
+        });
+    }
   }, []);
 
   const requestSensorPermission = useCallback(async (): Promise<boolean> => {
@@ -66,6 +90,8 @@ export function useShakeGestures({
       }
     }
     setPermission('granted');
+    setSensorBlocked(false);
+    setRecheckTick((n) => n + 1);
     return true;
   }, []);
 
@@ -85,55 +111,85 @@ export function useShakeGestures({
       return;
     }
 
-    // Map sensitivity 1..10 to linear acceleration threshold 17.25..6.0 m/s^2
+    sensorActiveRef.current = false;
+    setSensorActive(false);
+    setSensorBlocked(false);
+
+    // If no valid motion sample arrives within 2.5s inside an iframe or restricted tab, surface accurate status
+    const sensorCheckTimer = window.setTimeout(() => {
+      if (!sensorActiveRef.current) {
+        setSensorBlocked(true);
+      }
+    }, 2500);
+
+    // Calibrated for Android Chrome (50Hz-60Hz clamped sensors):
+    // sensitivity 1..10 => threshold 13.5..5.0 m/s^2 (default 6 => 8.8 m/s^2)
     const clampedSens = Math.min(10, Math.max(1, sensitivity));
-    const threshold = 18.5 - clampedSens * 1.25;
-    const cooldownMs = 1500;
-    const burstWindowMs = 650;
+    const threshold = 14.5 - clampedSens * 0.95;
+    const cooldownMs = 1400;
+    const burstWindowMs = 750;
 
     const handleMotion = (event: DeviceMotionEvent) => {
       if (document.visibilityState !== 'visible') return;
 
-      let ax = 0;
-      let ay = 0;
-      let az = 0;
-      let hasLinear = false;
+      const hasGravityAccel =
+        event.accelerationIncludingGravity &&
+        event.accelerationIncludingGravity.x !== null &&
+        event.accelerationIncludingGravity.y !== null &&
+        event.accelerationIncludingGravity.z !== null;
 
-      if (
+      const hasLinearAccel =
         event.acceleration &&
         event.acceleration.x !== null &&
         event.acceleration.y !== null &&
-        event.acceleration.z !== null
-      ) {
-        ax = event.acceleration.x;
-        ay = event.acceleration.y;
-        az = event.acceleration.z;
-        if (Math.abs(ax) + Math.abs(ay) + Math.abs(az) > 0.05) {
-          hasLinear = true;
-        }
+        event.acceleration.z !== null;
+
+      if (!hasGravityAccel && !hasLinearAccel) {
+        return;
       }
 
-      if (!hasLinear && event.accelerationIncludingGravity) {
-        const gx = event.accelerationIncludingGravity.x ?? 0;
-        const gy = event.accelerationIncludingGravity.y ?? 0;
-        const gz = event.accelerationIncludingGravity.z ?? 0;
+      if (!sensorActiveRef.current) {
+        sensorActiveRef.current = true;
+        setSensorActive(true);
+        setSensorBlocked(false);
+      }
+
+      let ax = 0;
+      let ay = 0;
+      let az = 0;
+
+      // Always keep gravity filter updated when accelerationIncludingGravity is present
+      if (hasGravityAccel) {
+        const gx = event.accelerationIncludingGravity!.x ?? 0;
+        const gy = event.accelerationIncludingGravity!.y ?? 0;
+        const gz = event.accelerationIncludingGravity!.z ?? 0;
         const g = gravityRef.current;
         if (!g.initialized) {
           g.x = gx;
           g.y = gy;
           g.z = gz;
           g.initialized = true;
-          return;
+        } else {
+          const alpha = 0.82;
+          g.x = alpha * g.x + (1 - alpha) * gx;
+          g.y = alpha * g.y + (1 - alpha) * gy;
+          g.z = alpha * g.z + (1 - alpha) * gz;
         }
-        const alpha = 0.8;
-        g.x = alpha * g.x + (1 - alpha) * gx;
-        g.y = alpha * g.y + (1 - alpha) * gy;
-        g.z = alpha * g.z + (1 - alpha) * gz;
         ax = gx - g.x;
         ay = gy - g.y;
         az = gz - g.z;
-      } else if (!hasLinear) {
-        return;
+      }
+
+      if (hasLinearAccel) {
+        const lx = event.acceleration!.x ?? 0;
+        const ly = event.acceleration!.y ?? 0;
+        const lz = event.acceleration!.z ?? 0;
+        // Prefer hardware linear acceleration when non-zero; fall back to high-passed gravity
+        if (Math.abs(lx) + Math.abs(ly) + Math.abs(lz) > 0.01 || !hasGravityAccel) {
+          ax = lx;
+          ay = ly;
+          az = lz;
+        }
       }
 
       const magnitude = Math.sqrt(ax * ax + ay * ay + az * az);
@@ -145,14 +201,14 @@ export function useShakeGestures({
 
       if (magnitude >= threshold) {
         const spikes = spikeTimestampsRef.current.filter((t) => now - t < burstWindowMs);
-        // Require at least 90ms between reversals/peaks to avoid single-frame sensor jitter
-        if (spikes.length === 0 || now - spikes[spikes.length - 1] > 90) {
+        if (spikes.length === 0 || now - spikes[spikes.length - 1] > 60) {
           spikes.push(now);
           spikeTimestampsRef.current = spikes;
         }
 
-        // 2+ distinct peaks in 650ms triggers an intentional shake immediately
-        if (spikes.length >= 2) {
+        // Trigger on 2 directional peaks OR one decisive strong shake (>= 1.5x threshold)
+        const isStrongSingleSnap = magnitude >= threshold * 1.5;
+        if (spikes.length >= 2 || isStrongSingleSnap) {
           spikeTimestampsRef.current = [];
           if (!enableDoubleShake) {
             lastGestureAtRef.current = now;
@@ -183,14 +239,17 @@ export function useShakeGestures({
 
     window.addEventListener('devicemotion', handleMotion);
     return () => {
+      window.clearTimeout(sensorCheckTimer);
       window.removeEventListener('devicemotion', handleMotion);
       if (disambigTimerRef.current) clearTimeout(disambigTimerRef.current);
     };
-  }, [enabled, supported, permission, sensitivity, enableDoubleShake, triggerHapticAndLabel]);
+  }, [enabled, supported, permission, sensitivity, enableDoubleShake, triggerHapticAndLabel, recheckTick]);
 
   return {
     supported,
     permission,
+    sensorActive,
+    sensorBlocked,
     shakeEnergy,
     lastGestureLabel,
     requestSensorPermission,

@@ -38,6 +38,7 @@ import type {
   QueuedFileItem,
   TrustedDevice,
 } from '../types/shakesend';
+import { ChromeMotionTip } from './ChromeMotionTip';
 import { DeviceIcon, formatPlatformLabel } from './DeviceIcon';
 
 interface MainScreenProps {
@@ -64,6 +65,8 @@ interface MainScreenProps {
   preferences: AppPreferences;
   shakeSupported: boolean;
   shakePermission: ShakePermissionState;
+  shakeSensorActive: boolean;
+  shakeSensorBlocked: boolean;
   shakeEnergy: number;
   lastGestureLabel: string | null;
   onRequestShakePermission: () => void;
@@ -147,6 +150,8 @@ export const MainScreen: React.FC<MainScreenProps> = ({
   preferences,
   shakeSupported,
   shakePermission,
+  shakeSensorActive,
+  shakeSensorBlocked,
   shakeEnergy,
   lastGestureLabel,
   onRequestShakePermission,
@@ -194,7 +199,16 @@ export const MainScreen: React.FC<MainScreenProps> = ({
     preferences.shakeEnabled &&
     preferences.singleShakeAction === 'send_files' &&
     shakeSupported &&
-    shakePermission === 'granted';
+    shakePermission === 'granted' &&
+    !shakeSensorBlocked;
+
+  const isInIframe = (() => {
+    try {
+      return typeof window !== 'undefined' && window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
 
   const transferPercent =
     activeTransfer && activeTransfer.totalBytes > 0
@@ -677,19 +691,32 @@ export const MainScreen: React.FC<MainScreenProps> = ({
                           ? 'Shake-to-Send Disabled'
                           : !shakeSupported
                             ? 'Shake Sensor Unavailable on Desktop'
-                            : shakePermission === 'granted'
-                              ? isConnected && queuedFiles.length > 0
-                                ? 'Shake Phone Now to Send Automatically'
-                                : 'Shake-to-Send Armed — Auto-sends queued files'
-                              : shakePermission === 'denied'
-                                ? 'Motion Sensor Permission Denied'
-                                : 'Tap Enable to Arm Shake-to-Send'}
+                            : shakePermission === 'denied'
+                              ? 'Motion Sensor Blocked in Browser Settings'
+                              : shakeSensorBlocked
+                                ? isInIframe
+                                  ? 'Open Outside Preview or Install App for Shake'
+                                  : 'Motion Sensor Inactive on This Browser'
+                                : shakePermission === 'granted'
+                                  ? isConnected && queuedFiles.length > 0
+                                    ? 'Shake Phone Now to Send Automatically'
+                                    : shakeSensorActive
+                                      ? 'Shake Sensor Active — Auto-sends queued files'
+                                      : 'Shake-to-Send Armed — Waiting for motion'
+                                  : 'Tap Enable to Arm Shake-to-Send'}
                     </p>
                     <p className="text-xs text-[#586658] dark:text-[#98AA9A]">
-                      Sensitivity {preferences.shakeSensitivity}/10 ·{' '}
-                      {shakeAutoArmed
-                        ? 'No need to press Send when shaking'
-                        : 'Manual Send button available below'}
+                      {shakeSensorBlocked
+                        ? isInIframe
+                          ? 'Embedded preview restricts motion sensors. Open in a direct Chrome tab or install on device, or use Send below.'
+                          : 'Enable Motion sensors in Chrome Site Settings (or install app), or tap Send below.'
+                        : shakePermission === 'denied'
+                          ? 'Allow Motion sensors in browser settings, or tap Send below.'
+                          : `Sensitivity ${preferences.shakeSensitivity}/10 · ${
+                              shakeAutoArmed
+                                ? 'Auto-sends on shake — manual Send button also available'
+                                : 'Use manual Send button below'
+                            }`}
                     </p>
                   </div>
                 </div>
@@ -705,13 +732,20 @@ export const MainScreen: React.FC<MainScreenProps> = ({
                 )}
               </div>
 
-              {preferences.shakeEnabled && shakeSupported && shakePermission === 'granted' && (
-                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#10351B]/15 dark:bg-white/10">
-                  <div
-                    className="h-full bg-[#20D84A] transition-transform duration-75 origin-left"
-                    style={{ transform: `scaleX(${Math.max(0.03, shakeEnergy)})` }}
-                  />
-                </div>
+              {preferences.shakeEnabled &&
+                shakeSupported &&
+                shakePermission === 'granted' &&
+                !shakeSensorBlocked && (
+                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#10351B]/15 dark:bg-white/10">
+                    <div
+                      className="h-full bg-[#20D84A] transition-transform duration-75 origin-left"
+                      style={{ transform: `scaleX(${Math.max(0.03, shakeEnergy)})` }}
+                    />
+                  </div>
+                )}
+
+              {preferences.shakeEnabled && (
+                <ChromeMotionTip onRecheckSensor={onRequestShakePermission} />
               )}
             </div>
 
@@ -720,20 +754,14 @@ export const MainScreen: React.FC<MainScreenProps> = ({
                 type="button"
                 disabled={!isConnected || queuedFiles.length === 0 || Boolean(isTransferRunning)}
                 onClick={onSendFiles}
-                className={`flex-1 min-h-[48px] inline-flex items-center justify-center gap-2.5 rounded-xl px-6 py-3 text-sm sm:text-base font-bold disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
-                  shakeAutoArmed
-                    ? 'border border-[#20D84A]/50 bg-[#10351B] text-[#B4FF9B] hover:bg-[#164725]'
-                    : 'bg-[#20D84A] text-[#061109] shadow-lg shadow-[#20D84A]/20 hover:bg-[#70FF62]'
-                }`}
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#20D84A] px-6 py-3 text-sm sm:text-base font-bold text-[#061109] shadow-lg shadow-[#20D84A]/20 hover:bg-[#70FF62] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
               >
                 <Send className="w-4 h-4" />
                 <span>
                   {isTransferRunning
                     ? 'Transfer in progress...'
                     : queuedFiles.length > 0
-                      ? shakeAutoArmed
-                        ? `Send ${queuedFiles.length} ${queuedFiles.length === 1 ? 'File' : 'Files'} (Optional)`
-                        : `Send ${queuedFiles.length} ${queuedFiles.length === 1 ? 'File' : 'Files'}`
+                      ? `Send ${queuedFiles.length} ${queuedFiles.length === 1 ? 'File' : 'Files'}`
                       : 'Select Files to Send'}
                 </span>
               </button>

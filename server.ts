@@ -485,8 +485,8 @@ async function startServer(): Promise<void> {
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        hmr: hmrDisabled ? false : true,
-        ws: { server },
+        hmr: hmrDisabled ? false : { server },
+        ws: hmrDisabled ? false : { server },
       },
       appType: 'spa',
     });

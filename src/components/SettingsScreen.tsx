@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Monitor, Moon, Smartphone, Sun, Trash2, Vibrate } from 'lucide-react';
 import type { ShakePermissionState } from '../gestures/useShakeGestures';
 import type { AppPreferences, GestureAction, ThemeMode } from '../types/shakesend';
+import { ChromeMotionTip } from './ChromeMotionTip';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsScreenProps {
@@ -236,6 +237,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </select>
           </label>
         </div>
+
+        <ChromeMotionTip onRecheckSensor={onRequestShakePermission} />
       </section>
 
       {/* Transfer, Clipboard & Privacy Preferences */}

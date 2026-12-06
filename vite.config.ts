@@ -9,9 +9,27 @@ export default defineConfig(() => {
   const rawBase = process.env.VITE_BASE_PATH || '/';
   const basePath = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
+  const isHmrDisabledEnv = process.env.DISABLE_HMR === 'true';
+  let hmrDisabledResolved = isHmrDisabledEnv;
+
   return {
     base: basePath,
     plugins: [
+      {
+        name: 'pwa-dev-hmr-guard-pre',
+        apply: 'serve' as const,
+        enforce: 'pre' as const,
+        configResolved(config: { server?: { hmr?: unknown } }) {
+          if (config.server?.hmr === false || process.env.DISABLE_HMR === 'true') {
+            hmrDisabledResolved = true;
+          }
+        },
+        load(id: string) {
+          if (hmrDisabledResolved && id.includes('pwa-entry-point-loaded')) {
+            return 'export default function registerDevSW() {}';
+          }
+        },
+      },
       react(),
       tailwindcss(),
       VitePWA({
@@ -96,6 +114,21 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'pwa-dev-hmr-guard-post',
+        apply: 'serve' as const,
+        enforce: 'post' as const,
+        transformIndexHtml: {
+          order: 'post' as const,
+          handler(html: string) {
+            if (!hmrDisabledResolved) return html;
+            return html.replace(
+              /<script id="vite-plugin-pwa:register-dev-sw"[\s\S]*?<\/script>\s*/g,
+              '',
+            );
+          },
+        },
+      },
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
