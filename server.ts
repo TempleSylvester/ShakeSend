@@ -336,9 +336,15 @@ async function startServer(): Promise<void> {
   server.on('close', () => clearInterval(cleanupInterval));
 
   if (!IS_PRODUCTION) {
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: hmrDisabled ? false : true,
+        ws: { server },
+      },
       appType: 'spa',
     });
 

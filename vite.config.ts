@@ -6,7 +6,11 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const rawBase = process.env.VITE_BASE_PATH || '/';
+  const basePath = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+
   return {
+    base: basePath,
     plugins: [
       react(),
       tailwindcss(),
@@ -20,7 +24,7 @@ export default defineConfig(() => {
           'icons/pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: '/',
+          id: basePath,
           name: 'ShakeSend',
           short_name: 'ShakeSend',
           description:
@@ -29,24 +33,24 @@ export default defineConfig(() => {
           background_color: '#061109',
           display: 'standalone',
           orientation: 'any',
-          start_url: '/',
-          scope: '/',
+          start_url: basePath,
+          scope: basePath,
           categories: ['utilities', 'productivity'],
           icons: [
             {
-              src: '/icons/pwa-192x192.png',
+              src: `${basePath}icons/pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icons/pwa-512x512.png',
+              src: `${basePath}icons/pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icons/pwa-maskable-512x512.png',
+              src: `${basePath}icons/pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

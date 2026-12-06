@@ -116,7 +116,7 @@ export default function App() {
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#061109] transition-opacity duration-300"
         >
           <img
-            src="/logo/shakesend-logo.png"
+            src={`${import.meta.env.BASE_URL}logo/shakesend-logo.png`}
             alt="ShakeSend"
             className="h-32 w-32 sm:h-40 sm:w-40 object-contain rounded-3xl"
           />
@@ -133,7 +133,7 @@ export default function App() {
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus:outline-none"
           >
             <img
-              src="/logo/shakesend-logo.png"
+              src={`${import.meta.env.BASE_URL}logo/shakesend-logo.png`}
               alt="ShakeSend logo"
               className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl object-contain bg-[#021C01]"
             />
