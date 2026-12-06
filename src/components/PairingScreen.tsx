@@ -17,6 +17,7 @@ import { QRCodeDisplay, QRScannerPanel } from './QRCodePanel';
 
 interface PairingScreenProps {
   signalingConnected: boolean;
+  signalingMode: 'connecting' | 'local' | 'cloud' | 'offline';
   pairCode: string;
   pairToken: string;
   pairExpiresAt: number;
@@ -33,6 +34,7 @@ interface PairingScreenProps {
 
 export const PairingScreen: React.FC<PairingScreenProps> = ({
   signalingConnected,
+  signalingMode,
   pairCode,
   pairToken,
   pairExpiresAt,
@@ -59,7 +61,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({
 
   const pairingUrl =
     pairCode && typeof window !== 'undefined'
-      ? `${window.location.origin}/?pair=${encodeURIComponent(pairCode)}&token=${encodeURIComponent(pairToken)}`
+      ? `${window.location.origin}${import.meta.env.BASE_URL}?pair=${encodeURIComponent(pairCode)}&token=${encodeURIComponent(pairToken)}`
       : '';
 
   const minutesRemaining =
@@ -114,7 +116,16 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({
           {signalingConnected ? (
             <>
               <Wifi className="w-4 h-4 text-[#20D84A]" />
-              <span>Pairing relay ready</span>
+              <span>
+                {signalingMode === 'local'
+                  ? 'Local pairing relay ready'
+                  : 'Pairing relay ready (direct P2P)'}
+              </span>
+            </>
+          ) : signalingMode === 'connecting' ? (
+            <>
+              <RefreshCw className="w-4 h-4 text-[#20D84A] animate-spin" />
+              <span>Connecting pairing relay...</span>
             </>
           ) : (
             <>
@@ -140,7 +151,33 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({
           </div>
 
           <div className="mt-4">
-            <QRCodeDisplay value={pairingUrl} size={200} />
+            {pairingUrl ? (
+              <QRCodeDisplay value={pairingUrl} size={200} />
+            ) : signalingMode === 'offline' ? (
+              <div className="w-[200px] h-[200px] rounded-2xl border border-[#10351B]/15 dark:border-[#70FF62]/20 bg-[#F5F8F4] dark:bg-[#061109] p-4 flex flex-col items-center justify-center gap-3">
+                <WifiOff className="w-7 h-7 text-amber-500" />
+                <p className="text-xs text-[#586658] dark:text-[#98AA9A]">
+                  No network relay reachable. Use offline hotspot pairing below.
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setShowOfflineMode(true);
+                    try {
+                      const bundle = await onCreateOfflineOffer();
+                      setOfflineOfferOut(bundle);
+                    } catch (err) {
+                      setOfflineError(err instanceof Error ? err.message : 'Failed to create offer.');
+                    }
+                  }}
+                  className="rounded-xl bg-[#20D84A] px-3 py-2 text-xs font-bold text-[#061109] hover:bg-[#70FF62]"
+                >
+                  Create Offline Offer
+                </button>
+              </div>
+            ) : (
+              <QRCodeDisplay value="" size={200} />
+            )}
           </div>
 
           <div className="mt-4 w-full rounded-2xl bg-[#10351B] p-4 text-white">

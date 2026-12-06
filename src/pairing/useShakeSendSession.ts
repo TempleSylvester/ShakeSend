@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useClipboardSync } from '../clipboard/useClipboardSync';
+import { MqttSignalingClient } from './mqttSignaling';
 import {
   deduplicateFilename,
   detectDevicePlatform,
@@ -52,6 +53,7 @@ export function useShakeSendSession() {
   const [history, setHistory] = useState<TransferHistoryEntry[]>([]);
 
   const [signalingConnected, setSignalingConnected] = useState(false);
+  const [signalingMode, setSignalingMode] = useState<'connecting' | 'local' | 'cloud' | 'offline'>('connecting');
   const [mySessionId, setMySessionId] = useState('');
   const [pairCode, setPairCode] = useState('');
   const [pairToken, setPairToken] = useState('');
@@ -76,6 +78,7 @@ export function useShakeSendSession() {
   } | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const mqttRef = useRef<MqttSignalingClient | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const remoteSessionIdRef = useRef<string>('');
   const engineRef = useRef<WebRTCPeerEngine | null>(null);
@@ -97,6 +100,9 @@ export function useShakeSendSession() {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
       return true;
+    }
+    if (mqttRef.current) {
+      return mqttRef.current.send(payload);
     }
     return false;
   }, []);
@@ -283,23 +289,243 @@ export function useShakeSendSession() {
     sendWs,
   ]);
 
-  // WebSocket signaling lifecycle
+  // WebSocket signaling lifecycle (local /ws/signaling first, automatic MQTT-over-WSS fallback for Vercel/GitHub Pages)
   useEffect(() => {
     let active = true;
     let heartbeatTimer: number | null = null;
+    let localAttemptTimer: number | null = null;
+
+    const dispatchReply = (payload: Record<string, unknown>) => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      } else if (mqttRef.current) {
+        mqttRef.current.send(payload);
+      }
+    };
+
+    const handleSignalingMessage = async (msg: Record<string, unknown>) => {
+      if (!active) return;
+      const type = String(msg.type || '');
+      switch (type) {
+        case 'welcome': {
+          setMySessionId(String(msg.sessionId || ''));
+          setPairCode(String(msg.pairCode || ''));
+          setPairToken(String(msg.pairToken || ''));
+          setPairExpiresAt(Number(msg.expiresAt || 0));
+
+          // Check URL query for QR auto-pair (?pair=CODE&token=TOKEN)
+          const params = new URLSearchParams(window.location.search);
+          const urlPair = params.get('pair');
+          const urlToken = params.get('token');
+          if (urlPair) {
+            window.history.replaceState({}, '', window.location.pathname);
+            setConnectionStatus('pairing');
+            setConnectionMethod('qr-webrtc');
+            setConnectionError(null);
+            dispatchReply({
+              type: 'pair-request',
+              targetCode: urlPair.toUpperCase(),
+              pairToken: urlToken || '',
+            });
+          }
+          break;
+        }
+
+        case 'code-rotated': {
+          setPairCode(String(msg.pairCode || ''));
+          setPairToken(String(msg.pairToken || ''));
+          setPairExpiresAt(Number(msg.expiresAt || 0));
+          break;
+        }
+
+        case 'discovery-list': {
+          const peers = Array.isArray(msg.peers) ? (msg.peers as NearbyPeer[]) : [];
+          setNearbyPeers(peers);
+          break;
+        }
+
+        case 'pair-incoming': {
+          const fromSessionId = String(msg.fromSessionId || '');
+          const fromDeviceId = String(msg.fromDeviceId || '');
+          const fromDeviceName = String(msg.fromDeviceName || 'Device');
+          const fromDeviceType = (msg.fromDeviceType as DevicePlatform) || 'unknown';
+          const viaQrToken = Boolean(msg.viaQrToken);
+
+          const isTrusted = trustedRef.current.some((d) => d.deviceId === fromDeviceId);
+          if (viaQrToken || isTrusted) {
+            remoteSessionIdRef.current = fromSessionId;
+            setConnectionStatus('connecting');
+            setConnectionMethod(viaQrToken ? 'qr-webrtc' : 'nearby-webrtc');
+            setConnectionError(null);
+            dispatchReply({
+              type: 'pair-accept',
+              toSessionId: fromSessionId,
+            });
+          } else {
+            setIncomingPairPrompt({
+              fromSessionId,
+              fromDeviceId,
+              fromDeviceName,
+              fromDeviceType,
+              viaQrToken,
+            });
+          }
+          break;
+        }
+
+        case 'pair-accept': {
+          const fromSessionId = String(msg.fromSessionId || '');
+          remoteSessionIdRef.current = fromSessionId;
+          setConnectionStatus('connecting');
+          setConnectionError(null);
+          try {
+            const offer = await engineRef.current?.createOffer(fromSessionId, {
+              deviceId: String(msg.fromDeviceId || fromSessionId),
+              deviceName: String(msg.fromDeviceName || 'Connected Device'),
+              deviceType: (msg.fromDeviceType as DevicePlatform) || 'unknown',
+            });
+            if (offer) {
+              dispatchReply({
+                type: 'webrtc-offer',
+                toSessionId: fromSessionId,
+                sdp: offer,
+              });
+            }
+          } catch (err) {
+            setConnectionStatus('failed');
+            setConnectionError(
+              err instanceof Error ? err.message : 'Failed to create WebRTC offer.',
+            );
+          }
+          break;
+        }
+
+        case 'pair-reject': {
+          setConnectionStatus('disconnected');
+          setConnectionError(
+            typeof msg.reason === 'string'
+              ? msg.reason
+              : 'Pairing request was declined by the target device.',
+          );
+          break;
+        }
+
+        case 'pair-error': {
+          setConnectionStatus('failed');
+          setConnectionError(String(msg.message || 'Pairing failed.'));
+          break;
+        }
+
+        case 'webrtc-offer': {
+          const fromSessionId = String(msg.fromSessionId || '');
+          remoteSessionIdRef.current = fromSessionId;
+          setConnectionStatus('connecting');
+          try {
+            const answer = await engineRef.current?.acceptOfferAndCreateAnswer(
+              fromSessionId,
+              msg.sdp as RTCSessionDescriptionInit,
+              {
+                deviceId: String(msg.fromDeviceId || fromSessionId),
+                deviceName: String(msg.fromDeviceName || 'Connected Device'),
+                deviceType: (msg.fromDeviceType as DevicePlatform) || 'unknown',
+              },
+            );
+            if (answer) {
+              dispatchReply({
+                type: 'webrtc-answer',
+                toSessionId: fromSessionId,
+                sdp: answer,
+              });
+            }
+          } catch (err) {
+            setConnectionStatus('failed');
+            setConnectionError(
+              err instanceof Error ? err.message : 'Failed to negotiate WebRTC connection.',
+            );
+          }
+          break;
+        }
+
+        case 'webrtc-answer': {
+          try {
+            await engineRef.current?.applyAnswer(msg.sdp as RTCSessionDescriptionInit);
+          } catch (err) {
+            setConnectionStatus('failed');
+            setConnectionError(
+              err instanceof Error ? err.message : 'Failed to apply WebRTC answer.',
+            );
+          }
+          break;
+        }
+
+        case 'webrtc-ice': {
+          if (msg.candidate) {
+            await engineRef.current?.addIceCandidate(msg.candidate as RTCIceCandidateInit);
+          }
+          break;
+        }
+
+        default:
+          break;
+      }
+    };
+
+    const startCloudFallback = () => {
+      if (!active) return;
+      if (mqttRef.current) {
+        mqttRef.current.close();
+        mqttRef.current = null;
+      }
+      setSignalingMode('connecting');
+      mqttRef.current = new MqttSignalingClient(
+        {
+          deviceId: localIdentityRef.current.deviceId,
+          deviceName: preferencesRef.current.deviceName,
+          deviceType: localPlatform.current,
+        },
+        {
+          onOpen: () => {
+            if (!active) return;
+            setSignalingConnected(true);
+            setSignalingMode('cloud');
+          },
+          onMessage: (msg) => {
+            void handleSignalingMessage(msg);
+          },
+          onClose: () => {
+            if (!active) return;
+            setSignalingConnected(false);
+            setSignalingMode('offline');
+            reconnectTimerRef.current = window.setTimeout(startCloudFallback, 4000);
+          },
+        },
+      );
+    };
 
     const connectWs = () => {
       if (!active) return;
+      setSignalingMode('connecting');
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/ws/signaling`;
+      let opened = false;
 
       try {
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
 
+        localAttemptTimer = window.setTimeout(() => {
+          if (!opened && active) {
+            ws.close();
+          }
+        }, 1800);
+
         ws.onopen = () => {
+          opened = true;
+          if (localAttemptTimer) clearTimeout(localAttemptTimer);
           if (!active) return;
           setSignalingConnected(true);
+          setSignalingMode('local');
           ws.send(
             JSON.stringify({
               type: 'register',
@@ -316,200 +542,36 @@ export function useShakeSendSession() {
           }, 25_000);
         };
 
-        ws.onmessage = async (event) => {
+        ws.onmessage = (event) => {
           let msg: Record<string, unknown>;
           try {
             msg = JSON.parse(String(event.data)) as Record<string, unknown>;
           } catch {
             return;
           }
-
-          const type = String(msg.type || '');
-          switch (type) {
-            case 'welcome': {
-              setMySessionId(String(msg.sessionId || ''));
-              setPairCode(String(msg.pairCode || ''));
-              setPairToken(String(msg.pairToken || ''));
-              setPairExpiresAt(Number(msg.expiresAt || 0));
-
-              // Check URL query for QR auto-pair (?pair=CODE&token=TOKEN)
-              const params = new URLSearchParams(window.location.search);
-              const urlPair = params.get('pair');
-              const urlToken = params.get('token');
-              if (urlPair) {
-                window.history.replaceState({}, '', window.location.pathname);
-                setConnectionStatus('pairing');
-                setConnectionMethod('qr-webrtc');
-                setConnectionError(null);
-                ws.send(
-                  JSON.stringify({
-                    type: 'pair-request',
-                    targetCode: urlPair.toUpperCase(),
-                    pairToken: urlToken || '',
-                  }),
-                );
-              }
-              break;
-            }
-
-            case 'code-rotated': {
-              setPairCode(String(msg.pairCode || ''));
-              setPairToken(String(msg.pairToken || ''));
-              setPairExpiresAt(Number(msg.expiresAt || 0));
-              break;
-            }
-
-            case 'discovery-list': {
-              const peers = Array.isArray(msg.peers) ? (msg.peers as NearbyPeer[]) : [];
-              setNearbyPeers(peers);
-              break;
-            }
-
-            case 'pair-incoming': {
-              const fromSessionId = String(msg.fromSessionId || '');
-              const fromDeviceId = String(msg.fromDeviceId || '');
-              const fromDeviceName = String(msg.fromDeviceName || 'Device');
-              const fromDeviceType = (msg.fromDeviceType as DevicePlatform) || 'unknown';
-              const viaQrToken = Boolean(msg.viaQrToken);
-
-              // Auto-accept pairing handshake if scanned with valid short-lived QR token or already trusted
-              const isTrusted = trustedRef.current.some((d) => d.deviceId === fromDeviceId);
-              if (viaQrToken || isTrusted) {
-                remoteSessionIdRef.current = fromSessionId;
-                setConnectionStatus('connecting');
-                setConnectionMethod(viaQrToken ? 'qr-webrtc' : 'nearby-webrtc');
-                setConnectionError(null);
-                ws.send(
-                  JSON.stringify({
-                    type: 'pair-accept',
-                    toSessionId: fromSessionId,
-                  }),
-                );
-              } else {
-                setIncomingPairPrompt({
-                  fromSessionId,
-                  fromDeviceId,
-                  fromDeviceName,
-                  fromDeviceType,
-                  viaQrToken,
-                });
-              }
-              break;
-            }
-
-            case 'pair-accept': {
-              const fromSessionId = String(msg.fromSessionId || '');
-              remoteSessionIdRef.current = fromSessionId;
-              setConnectionStatus('connecting');
-              setConnectionError(null);
-              try {
-                const offer = await engineRef.current?.createOffer(fromSessionId, {
-                  deviceId: String(msg.fromDeviceId || fromSessionId),
-                  deviceName: String(msg.fromDeviceName || 'Connected Device'),
-                  deviceType: (msg.fromDeviceType as DevicePlatform) || 'unknown',
-                });
-                if (offer) {
-                  ws.send(
-                    JSON.stringify({
-                      type: 'webrtc-offer',
-                      toSessionId: fromSessionId,
-                      sdp: offer,
-                    }),
-                  );
-                }
-              } catch (err) {
-                setConnectionStatus('failed');
-                setConnectionError(
-                  err instanceof Error ? err.message : 'Failed to create WebRTC offer.',
-                );
-              }
-              break;
-            }
-
-            case 'pair-reject': {
-              setConnectionStatus('disconnected');
-              setConnectionError(
-                typeof msg.reason === 'string'
-                  ? msg.reason
-                  : 'Pairing request was declined by the target device.',
-              );
-              break;
-            }
-
-            case 'pair-error': {
-              setConnectionStatus('failed');
-              setConnectionError(String(msg.message || 'Pairing failed.'));
-              break;
-            }
-
-            case 'webrtc-offer': {
-              const fromSessionId = String(msg.fromSessionId || '');
-              remoteSessionIdRef.current = fromSessionId;
-              setConnectionStatus('connecting');
-              try {
-                const answer = await engineRef.current?.acceptOfferAndCreateAnswer(
-                  fromSessionId,
-                  msg.sdp as RTCSessionDescriptionInit,
-                  {
-                    deviceId: String(msg.fromDeviceId || fromSessionId),
-                    deviceName: String(msg.fromDeviceName || 'Connected Device'),
-                    deviceType: (msg.fromDeviceType as DevicePlatform) || 'unknown',
-                  },
-                );
-                if (answer) {
-                  ws.send(
-                    JSON.stringify({
-                      type: 'webrtc-answer',
-                      toSessionId: fromSessionId,
-                      sdp: answer,
-                    }),
-                  );
-                }
-              } catch (err) {
-                setConnectionStatus('failed');
-                setConnectionError(
-                  err instanceof Error ? err.message : 'Failed to negotiate WebRTC connection.',
-                );
-              }
-              break;
-            }
-
-            case 'webrtc-answer': {
-              try {
-                await engineRef.current?.applyAnswer(msg.sdp as RTCSessionDescriptionInit);
-              } catch (err) {
-                setConnectionStatus('failed');
-                setConnectionError(
-                  err instanceof Error ? err.message : 'Failed to apply WebRTC answer.',
-                );
-              }
-              break;
-            }
-
-            case 'webrtc-ice': {
-              if (msg.candidate) {
-                await engineRef.current?.addIceCandidate(msg.candidate as RTCIceCandidateInit);
-              }
-              break;
-            }
-
-            default:
-              break;
-          }
+          void handleSignalingMessage(msg);
         };
 
         ws.onclose = () => {
+          if (localAttemptTimer) clearTimeout(localAttemptTimer);
           if (heartbeatTimer) clearInterval(heartbeatTimer);
           if (!active) return;
+          wsRef.current = null;
           setSignalingConnected(false);
-          reconnectTimerRef.current = window.setTimeout(connectWs, 3000);
+          if (!opened) {
+            // Static deployment (Vercel / GitHub Pages) has no /ws/signaling server -> use cloud MQTT WSS signaling
+            startCloudFallback();
+          } else {
+            setSignalingMode('offline');
+            reconnectTimerRef.current = window.setTimeout(connectWs, 3000);
+          }
         };
 
         ws.onerror = () => {
-          setSignalingConnected(false);
+          // handled by onclose
         };
       } catch {
-        setSignalingConnected(false);
+        startCloudFallback();
       }
     };
 
@@ -517,9 +579,12 @@ export function useShakeSendSession() {
 
     return () => {
       active = false;
+      if (localAttemptTimer) clearTimeout(localAttemptTimer);
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
+      mqttRef.current?.close();
+      mqttRef.current = null;
     };
   }, []);
 
@@ -761,6 +826,7 @@ export function useShakeSendSession() {
     trustedDevices,
     history,
     signalingConnected,
+    signalingMode,
     mySessionId,
     pairCode,
     pairToken,

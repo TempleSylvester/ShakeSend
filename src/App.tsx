@@ -239,6 +239,7 @@ export default function App() {
         {activeScreen === 'pairing' && (
           <PairingScreen
             signalingConnected={session.signalingConnected}
+            signalingMode={session.signalingMode}
             pairCode={session.pairCode}
             pairToken={session.pairToken}
             pairExpiresAt={session.pairExpiresAt}
